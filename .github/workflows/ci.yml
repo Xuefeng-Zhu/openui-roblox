@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install Lune, Rojo, and StyLua
+        shell: bash
+        run: |
+          bin="$RUNNER_TEMP/openui-bin"
+          archive="$RUNNER_TEMP/openui-tool.zip"
+          mkdir -p "$bin"
+          install_tool() {
+            curl --fail --silent --show-error --location --retry 3 "$1" -o "$archive"
+            echo "$2  $archive" | sha256sum --check -
+            unzip -q "$archive" "$3" -d "$bin"
+            chmod +x "$bin/$3"
+          }
+          install_tool https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-linux-x86_64.zip \
+            319d7ffaca3a0c18ce3bea918f05a9c4d92baec66b9dde4b497d528bdead6b7e lune
+          install_tool https://github.com/rojo-rbx/rojo/releases/download/v7.7.1/rojo-7.7.1-linux-x86_64.zip \
+            00feb4fa0829a1dd72b49df2639da519a352bfe13cadcd83969e2ba2bb5693c4 rojo
+          install_tool https://github.com/JohnnyMorganz/StyLua/releases/download/v2.6.0/stylua-linux-x86_64.zip \
+            a485f72bbfa22e4642e77a84b5edc2611a5cab7477b34e2e709dd8f78e919895 stylua
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: Build the model and demo place
+        run: |
+          rojo build demo.project.json -o OpenUIDemo.rbxl
+          rojo build -o OpenUI.rbxm
+
+      - name: Check the demo script classes and placement
+        run: |
+          rojo sourcemap demo.project.json -o "$RUNNER_TEMP/OpenUIDemo.map.json"
+          jq --exit-status '
+            def child($name): .children[] | select(.name == $name);
+            def script($class; $file): .className == $class and (.filePaths | index($file) != null);
+            (child("ServerScriptService") | child("OpenUIDemo") |
+              script("Script"; "examples/studio-demo/OpenUIDemo.server.luau"))
+            and
+            (child("StarterPlayer") | child("StarterPlayerScripts") | child("OpenUIDemo") |
+              script("LocalScript"; "examples/studio-demo/OpenUIDemo.client.luau"))
+          ' "$RUNNER_TEMP/OpenUIDemo.map.json"
+
+      - name: Check formatting and the generated library
+        run: |
+          stylua --check src tests examples tools
+          lune run tools/gen_library -- --check
+
+      - name: Run Lune suites and the HTTP loopback
+        run: |
+          lune run tests/run_all
+          python -B tests/loopback_stream.py

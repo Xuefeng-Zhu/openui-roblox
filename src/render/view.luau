@@ -27,6 +27,7 @@ export type Options = {
 	functions: Evaluator.Functions?,
 	onAction: ((Actions.Event) -> ())?,
 	placeholders: boolean?,
+	embedded: boolean?,
 }
 type Data = {
 	root: any,
@@ -242,21 +243,26 @@ function View.mount(parent: any, options: Options?): View
 	local settings: Options = options or {}
 	local env = settings.env or Environment()
 	local theme = Theme(env, settings.theme)
-	local root = env.Instance.new("ScrollingFrame")
+	local root = env.Instance.new(if settings.embedded then "Frame" else "ScrollingFrame")
 	root.Name = "OpenUIView"
 	root.Size = env.UDim2.fromScale(1, 1)
 	root.BackgroundColor3 = theme.background
 	root.BorderSizePixel = 0
-	root.CanvasSize = env.UDim2.fromOffset(0, 0)
-	root.AutomaticCanvasSize = env.Enum.AutomaticSize.Y
-	root.ScrollingDirection = env.Enum.ScrollingDirection.Y
-	root.ScrollBarThickness = 5
-	root.ScrollBarImageColor3 = theme.border
+	if settings.embedded then
+		root.Size = env.UDim2.new(1, 0, 0, 0)
+		root.AutomaticSize = env.Enum.AutomaticSize.Y
+	else
+		root.CanvasSize = env.UDim2.fromOffset(0, 0)
+		root.AutomaticCanvasSize = env.Enum.AutomaticSize.Y
+		root.ScrollingDirection = env.Enum.ScrollingDirection.Y
+		root.ScrollBarThickness = 5
+		root.ScrollBarImageColor3 = theme.border
+	end
 	local content = env.Instance.new("Frame")
 	content.Name = "Content"
 	content.BorderSizePixel = 0
 	content.BackgroundTransparency = 1
-	content.Size = env.UDim2.new(1, -5, 0, 0)
+	content.Size = env.UDim2.new(1, if settings.embedded then 0 else -5, 0, 0)
 	content.AutomaticSize = env.Enum.AutomaticSize.Y
 	content.Parent = root
 	local layout = env.Instance.new("UIListLayout")

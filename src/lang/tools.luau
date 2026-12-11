@@ -20,6 +20,7 @@ export type Scheduler = {
 }
 export type Options = {
 	provider: { [string]: Tool }?,
+	remote: ((string, Object, "query" | "mutation") -> Value)?,
 	resolveMcp: ((string) -> Tool?)?,
 	scheduler: Scheduler?,
 }
@@ -200,6 +201,12 @@ local function invoke(
 	local provider = options.provider or {}
 	local operation = provider[name]
 	local mcp = false
+	local remote = options.remote
+	if not operation and remote then
+		operation = function(input)
+			return remote(name, input, if source == "mutation" then "mutation" else "query")
+		end
+	end
 	if not operation and options.resolveMcp then
 		local success, resolved = pcall(options.resolveMcp, name)
 		if not success then

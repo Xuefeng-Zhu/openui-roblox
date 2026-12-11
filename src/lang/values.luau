@@ -1,5 +1,6 @@
 --!strict
 
+local Collation = require("./collation")
 local Model = require("./model")
 type Value = Model.Value
 
@@ -290,109 +291,6 @@ end
 
 local comparisons = { ["=="] = true, ["!="] = true, [">"] = true, ["<"] = true, [">="] = true, ["<="] = true }
 
--- Use en-US weights for common Latin and Greek text. Luau has no locale collation API.
-local markWeights: { [string]: string } = {}
-for rank, mark in
-	{
-		"\u{301}", -- acute
-		"\u{300}", -- grave
-		"\u{302}", -- circumflex
-		"\u{30A}", -- ring above
-		"\u{308}", -- diaeresis
-		"\u{303}", -- tilde
-		"\u{327}", -- cedilla
-		"\u{338}", -- stroke overlay
-	}
-do
-	markWeights[mark] = string.char(rank)
-end
-
-local accents: { [string]: string } = {
-	["à"] = "a\u{300}",
-	["á"] = "a\u{301}",
-	["â"] = "a\u{302}",
-	["ã"] = "a\u{303}",
-	["ä"] = "a\u{308}",
-	["å"] = "a\u{30A}",
-	["ç"] = "c\u{327}",
-	["è"] = "e\u{300}",
-	["é"] = "e\u{301}",
-	["ê"] = "e\u{302}",
-	["ë"] = "e\u{308}",
-	["ì"] = "i\u{300}",
-	["í"] = "i\u{301}",
-	["î"] = "i\u{302}",
-	["ï"] = "i\u{308}",
-	["ñ"] = "n\u{303}",
-	["ò"] = "o\u{300}",
-	["ó"] = "o\u{301}",
-	["ô"] = "o\u{302}",
-	["õ"] = "o\u{303}",
-	["ö"] = "o\u{308}",
-	["ø"] = "o\u{338}",
-	["ù"] = "u\u{300}",
-	["ú"] = "u\u{301}",
-	["û"] = "u\u{302}",
-	["ü"] = "u\u{308}",
-	["ý"] = "y\u{301}",
-	["ÿ"] = "y\u{308}",
-	["ά"] = "α\u{301}",
-	["έ"] = "ε\u{301}",
-	["ή"] = "η\u{301}",
-	["ί"] = "ι\u{301}",
-	["ό"] = "ο\u{301}",
-	["ύ"] = "υ\u{301}",
-	["ώ"] = "ω\u{301}",
-	["ϊ"] = "ι\u{308}",
-	["ϋ"] = "υ\u{308}",
-	["ΐ"] = "ι\u{308}\u{301}",
-	["ΰ"] = "υ\u{308}\u{301}",
-}
-local lowercase: { [string]: string } = {
-	["Ÿ"] = "ÿ",
-	["Ά"] = "ά",
-	["Έ"] = "έ",
-	["Ή"] = "ή",
-	["Ί"] = "ί",
-	["Ό"] = "ό",
-	["Ύ"] = "ύ",
-	["Ώ"] = "ώ",
-}
-local function addCasePairs(first: number, last: number)
-	for point = first, last do
-		lowercase[utf8.char(point)] = utf8.char(point + 0x20)
-	end
-end
-addCasePairs(0xC0, 0xD6) -- À–Ö
-addCasePairs(0xD8, 0xDE) -- Ø–Þ
-addCasePairs(0x391, 0x3A1) -- Α–Ρ
-addCasePairs(0x3A3, 0x3AB) -- Σ–Ϋ
-
-local function collationKey(value: string): (string, string, string)
-	local letters, marks, casing = {}, { "" }, {}
-	for character in value:gmatch(utf8.charpattern) do
-		local weight = markWeights[character]
-		if weight then
-			marks[#marks] ..= weight
-		else
-			local lower = lowercase[character] or character:lower()
-			local letter, weights = lower, ""
-			local decomposed = accents[lower]
-			if decomposed then
-				letter = decomposed:match(utf8.charpattern) :: string
-				for mark in decomposed:sub(#letter + 1):gmatch(utf8.charpattern) do
-					weights ..= markWeights[mark]
-				end
-			end
-			table.insert(letters, if letter == "ς" then "σ" else letter)
-			table.insert(casing, if letter == "ς" then "3" elseif lower == character then "1" else "2")
-			table.insert(marks, weights)
-		end
-	end
-	-- Keep marks grouped by letter when comparing words with the same primary key.
-	return table.concat(letters), table.concat(marks, "\0"), table.concat(casing)
-end
-
 -- Mixing numeric and text comparisons can produce a non-transitive order.
 -- Match V8's initial run and binary insertion for short lists, as the Swift
 -- and Kotlin ports do. Stable merges handle longer lists without relying on
@@ -511,13 +409,13 @@ function Values.builtin(name: string, args: { Value }): Value
 		local desc = args[3] == "desc"
 		for index, value in input do
 			local key = fieldValue(value, field)
-			local letters, marks, casing = collationKey(Values.string(key))
+			local primary, secondary, tertiary = Collation.key(Values.string(key))
 			sorted[index] = {
 				value = value,
 				numeric = if key ~= "" then Values.numeric(key) else nil,
-				letters = letters,
-				marks = marks,
-				casing = casing,
+				primary = primary,
+				secondary = secondary,
+				tertiary = tertiary,
 			}
 		end
 		sorted = stableSort(sorted, function(a, b)
@@ -526,12 +424,12 @@ function Values.builtin(name: string, args: { Value }): Value
 					return if desc then a.numeric > b.numeric else a.numeric < b.numeric
 				end
 			else
-				if a.letters ~= b.letters then
-					return if desc then a.letters > b.letters else a.letters < b.letters
-				elseif a.marks ~= b.marks then
-					return if desc then a.marks > b.marks else a.marks < b.marks
-				elseif a.casing ~= b.casing then
-					return if desc then a.casing > b.casing else a.casing < b.casing
+				if a.primary ~= b.primary then
+					return if desc then a.primary > b.primary else a.primary < b.primary
+				elseif a.secondary ~= b.secondary then
+					return if desc then a.secondary > b.secondary else a.secondary < b.secondary
+				elseif a.tertiary ~= b.tertiary then
+					return if desc then a.tertiary > b.tertiary else a.tertiary < b.tertiary
 				end
 			end
 			return false

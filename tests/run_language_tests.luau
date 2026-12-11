@@ -1,5 +1,6 @@
 --!strict
 
+local fs = require("@lune/fs")
 local OpenUI = require("../src")
 local Json = require("../src/lang/json")
 local Model = require("../src/lang/model")
@@ -255,6 +256,24 @@ return function(): Support.Counts
 					)
 					local data = root(parser():parse(source)).props.children[1].props.columns[1].props.data
 					Support.equal(data, case.expected, source)
+				end
+			end,
+		},
+		{
+			name = "Sort matches the generated Node English collation fixture",
+			check = function()
+				local fixture = Json.decode(fs.readFile("tests/fixtures/sort-en.json"))
+				for _, case in fixture.cases do
+					local source = string.format(
+						'root = Stack([Table([Col("sort", @Sort(%s, "", "%s"))])])',
+						Json.encode(case.input),
+						case.direction
+					)
+					local actual = root(parser():parse(source)).props.children[1].props.columns[1].props.data
+					assert(#actual == #case.expected, case.name .. " length")
+					for index, expected in case.expected do
+						Support.equal(actual[index], expected, case.name .. " at " .. index)
+					end
 				end
 			end,
 		},

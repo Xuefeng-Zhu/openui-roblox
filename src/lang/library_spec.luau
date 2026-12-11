@@ -79,15 +79,20 @@ end
 
 local function signature(schema: Object, printed: string, returns: Object?): Signature
 	local properties = schema.properties or Model.object()
-	local required = {}
+	local required, bindable = {}, bindingNames(printed)
 	for _, name in schema.required or {} do
 		required[name] = true
+	end
+	for name, rule in properties do
+		if rule["x-openui-binding"] == true then
+			bindable[name] = true
+		end
 	end
 	return {
 		keys = Model.keys(properties),
 		properties = properties,
 		required = required,
-		bindable = bindingNames(printed),
+		bindable = bindable,
 		returns = returns,
 	}
 end

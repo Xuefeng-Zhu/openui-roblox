@@ -1,6 +1,8 @@
 --!strict
 
 local LibrarySpec = require("../src/lang/library_spec")
+local Model = require("../src/lang/model")
+local Parser = require("../src/lang/parser")
 local Prompt = require("../src/lang/prompt")
 local Support = require("./support")
 
@@ -75,6 +77,8 @@ return function(): Support.Counts
 				assert(prompt:find(expected, 1, true), expected)
 			end
 			assert(not prompt:find("@Count", 1, true))
+			local frame = Parser.new(library):parse("root = Panel($caption)")
+			assert(Model.isBinding(assert(frame.root).props.caption))
 		end,
 	})
 	return Support.run("Prompt tests", tests)

@@ -15,13 +15,16 @@ local suites = {
 	require("./run_render_tests"),
 	require("./run_widget_smoke"),
 	require("./run_integrations"),
+	require("./run_llm_tests"),
 }
-local failed = false
+local passed, total = 0, 0
 for _, run in suites do
 	local counts = run()
-	failed = failed or counts.passed ~= counts.total
+	passed += counts.passed
+	total += counts.total
 end
-if failed then
+print(string.format("All tests %d/%d", passed, total))
+if passed ~= total then
 	process.exit(1)
 end
 

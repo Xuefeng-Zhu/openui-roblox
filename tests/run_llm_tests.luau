@@ -1,0 +1,344 @@
+--!strict
+
+local OpenUI = require("../src")
+local Json = require("../src/lang/json")
+local Support = require("./support")
+local Mock = require("./mock/roblox")
+local Harness = require("./mock/chat")
+local SSE = OpenUI.LLM.SSE
+
+local function event(text: string, reason: string?): string
+	return "data: "
+		.. Json.encode({
+			choices = { { index = 0, delta = { content = text }, finish_reason = reason } },
+		})
+		.. "\n\n"
+end
+
+local function body(text: string): string
+	return event(text, "stop") .. "data: [DONE]\n\n"
+end
+
+local function response(text: string, status: number?): any
+	return { Success = not status or status < 300, StatusCode = status or 200, Body = text }
+end
+
+local function buffered(replies: { any }, options: any?): (any, { any })
+	local specs = {}
+	local http = {}
+	function http:RequestAsync(spec)
+		table.insert(specs, spec)
+		local nextReply = table.remove(replies, 1)
+		assert(nextReply, "Unexpected HTTP call")
+		return if type(nextReply) == "function" then nextReply() else nextReply
+	end
+	local settings = table.clone(options or {})
+	settings.httpService = http
+	settings.baseURL, settings.model = "https://provider.invalid/v1", "test-model"
+	settings.getApiKey = function()
+		return "test-provider-key"
+	end
+	settings.interval = settings.interval or 0
+	return Harness.new(settings), specs
+end
+
+local form = [[
+root = Stack([heading, fields])
+heading = TextContent("Crew form")
+fields = Form("crew", Buttons([submit]), [field])
+field = FormControl("Name", nameInput)
+nameInput = Input("name", "Callsign", "text", {required: true}, $name)
+submit = Button("Rename", Action([@ToAssistant("Rename the form", {edit: true})]))
+]]
+
+return function(): Support.Counts
+	return Support.run("LLM and chat", {
+		{
+			name = "SSE byte partitions, multiline data, BOM, CRLF, JSON and DONE",
+			check = function()
+				local decoder = SSE.new()
+				local wire = '\239\187\191: heartbeat\r\nid: 2\r\ndata: {"choices":[\r\ndata: {"delta":{"content":"α🚀"}}]}\r\n\r\n'
+					.. "data: [DONE]\r\r"
+					.. event("late")
+				local events = {}
+				for index = 1, #wire do
+					for _, item in decoder:push(wire:sub(index, index)) do
+						table.insert(events, item)
+					end
+				end
+				assert(#events == 2 and events[1].text == "α🚀" and events[2].kind == "done")
+				assert(#decoder:finish() == 0)
+			end,
+		},
+		{
+			name = "SSE provider errors, truncation, JSON error, caps and EOF",
+			check = function()
+				local decoder = SSE.new()
+				assert(
+					decoder:push('event: error\ndata: {"error":{"message":"failed"}}\n\n')[1].text == "failed"
+				)
+				assert(SSE.new():push(event("partial", "length"))[2].code == "output_limit")
+				assert(SSE.new():push("data: <html>\n\n")[1].code == "invalid_stream")
+				assert(SSE.new(5):push("data: too large")[1].code == "response_too_large")
+				assert(SSE.new():finish()[1].code == "incomplete_response")
+				local eof = SSE.new()
+				eof:push(event("complete", "stop"))
+				assert(eof:finish()[1].kind == "done")
+				local done = SSE.new()
+				done:push("data: [DONE]")
+				assert(done:finish()[1].kind == "done")
+			end,
+		},
+		{
+			name = "active prompt, tools, edit messages and bounded stored history",
+			check = function()
+				local active = OpenUI.register("ChatChip", {
+					type = "object",
+					properties = { label = { type = "string" } },
+					required = { "label" },
+				}, function(ctx)
+					return ctx.part("Chip", "TextLabel", { Text = ctx.props.label })
+				end)
+				local history = OpenUI.LLM.History.new(1)
+				history:commit("discard", "old")
+				local stored = OpenUI.Source.writeMessage("root = Stack([])", { hidden = true }, nil, true)
+				history:commit("create a view", stored)
+				assert(OpenUI.Source.readMessage(history.turns[1].assistant).complete)
+				local options = {
+					model = "mock",
+					library = active,
+					tools = { { name = "ping", description = "Read status." } },
+				}
+				local request = OpenUI.LLM.Request.build(options, history, "change it", "root = Stack([])")
+				assert(#request.messages == 4 and request.stream and request.n == 1)
+				assert(request.messages[3].content == "root = Stack([])")
+				assert(request.messages[4].content:find("Current OpenUI program", 1, true))
+				local system = request.messages[1].content
+				assert(system:find("ChatChip(", 1, true) and system:find("ping(", 1, true))
+				assert(
+					system:find("## Edit Mode", 1, true)
+						and system:find("Tools run in the rendered UI", 1, true)
+				)
+				local fresh =
+					Json.encode(OpenUI.LLM.Request.build(options, OpenUI.LLM.History.new(), "change it"))
+				local trimmed = assert(OpenUI.LLM.Request.encode(options, history, "change it", nil, #fresh))
+				assert(#Json.decode(trimmed).messages == 2)
+			end,
+		},
+		{
+			name = "buffered playback into chat, form action and in-place edit retain typed input",
+			check = function()
+				local host, requests = buffered({
+					response(event(form) .. event("", "stop")),
+					response(body('heading = TextContent("Updated crew form")')),
+				}, { interval = 0.05 })
+				local chat = host:client()
+				chat.input.Text = "Create a form"
+				Mock.click(chat.sendButton)
+				host:tick()
+				local view = chat.views[1].view
+				local input = assert(view:instanceFor("nameInput"))
+				assert(chat.stopButton.Visible and chat.modeLabel.Text == "LIVE · BUFFERED PLAYBACK")
+				host:tick(0.1)
+				Mock.typeText(input, "NOVA")
+				Mock.click(assert(view:instanceFor("submit")))
+				host:tick(0.1)
+				assert(#chat.views == 1 and view:instanceFor("nameInput") == input and input.Text == "NOVA")
+				assert(view:instanceFor("heading").Text == "Updated crew form")
+				local request = Json.decode(requests[2].Body)
+				assert(requests[1].Url == "https://provider.invalid/v1/chat/completions")
+				assert(requests[1].Headers.Authorization == "Bearer test-provider-key")
+				assert(request.messages[1].content:find("Edit Mode", 1, true))
+				assert(request.messages[4].content:find("NOVA", 1, true))
+				assert(request.messages[4].content:find("Current OpenUI program", 1, true))
+				chat:destroy()
+				host.server:destroy()
+			end,
+		},
+		{
+			name = "incremental relay yields a mounted root before EOF and deletes the relay stream",
+			check = function()
+				local polls, deleted = 0, false
+				local env
+				local http = {}
+				function http:RequestAsync(spec)
+					if spec.Method == "POST" then
+						assert(spec.Url == "https://relay.invalid/streams")
+						return response('{"id":"relay_1"}', 201)
+					elseif spec.Method == "DELETE" then
+						deleted = true
+						return response("{}")
+					end
+					polls += 1
+					if polls == 1 then
+						return response(Json.encode({
+							chunks = { event("root = Stack([note])\n") },
+							next = 1,
+							done = false,
+						}))
+					end
+					env.task.wait(0.1)
+					return response(Json.encode({
+						chunks = { body('note = TextContent("Online")') },
+						next = 2,
+						done = true,
+					}))
+				end
+				local host = Harness.new({
+					mode = "incremental",
+					model = "mock",
+					baseURL = "https://relay.invalid",
+					httpService = http,
+					allowUnauthenticated = true,
+					pollInterval = 0.02,
+				})
+				env = host.env
+				local chat = host:client()
+				assert(chat:send("Show the status"))
+				host:tick()
+				assert(chat.active and chat.views[1].view:instanceFor("root") and not deleted)
+				host:tick(0.2)
+				assert(chat.active == nil and deleted and polls == 2)
+				assert(chat.views[1].view:instanceFor("note").Text == "Online")
+				chat:destroy()
+				host.server:destroy()
+			end,
+		},
+		{
+			name = "partial stream errors and HTTP failure retry in the same message view",
+			check = function()
+				local host, requests = buffered({
+					response("private provider text", 503),
+					response(
+						event('root = TextContent("Partial")') .. 'data: {"error":{"message":"private"}}\n\n'
+					),
+					response(body('root = TextContent("Recovered")')),
+				})
+				local chat = host:client()
+				assert(chat:send("Try it"))
+				assert(chat.errorBanner.Visible and chat.retryButton.Visible)
+				assert(not chat.errorLabel.Text:find("private"))
+				Mock.click(chat.retryButton)
+				local view = chat.views[1].view
+				assert(chat.errorBanner.Visible and view:instanceFor("root").Text == "Partial")
+				Mock.click(chat.retryButton)
+				assert(not chat.errorBanner.Visible and view:instanceFor("root").Text == "Recovered")
+				assert(#chat.views == 1 and #chat.rows == 2 and #requests == 3)
+				assert(#Json.decode(requests[3].Body).messages == 2)
+				chat:destroy()
+				host.server:destroy()
+			end,
+		},
+		{
+			name = "stop, timeout and late worker isolation while retrying",
+			check = function()
+				local env
+				local function late()
+					env.task.wait(1)
+					return response(body('root = TextContent("Late")'))
+				end
+				local host = buffered(
+					{ late, late, response(body('root = TextContent("Current")')) },
+					{ timeout = 0.2 }
+				)
+				env = host.env
+				local chat = host:client()
+				assert(chat:send("Cancel this"))
+				Mock.click(chat.stopButton)
+				assert(chat.errorLabel.Text == "Response stopped.")
+				assert(chat:retry())
+				host:tick(0.3)
+				assert(chat.errorLabel.Text:find("timed out", 1, true))
+				host:tick(1)
+				assert(chat:retry() and not chat.active)
+				assert(chat.views[1].view:instanceFor("root").Text == "Current")
+				chat:destroy()
+				host.server:destroy()
+			end,
+		},
+		{
+			name = "remote queries and mutations round trip with authorization scoped to the player",
+			check = function()
+				local stock = 8
+				local env
+				local player = {}
+				local host = Harness.new({
+					mode = "offline",
+					interval = 0,
+					replay = function()
+						return {
+							[[
+root = Stack([label, reserve])
+stock = Query("stock", {}, {count: 0})
+label = TextContent(stock.count == 7 ? "Seven remaining" : "Available")
+reserve = Button("Reserve", Action([@Run(change), @Run(stock)]))
+change = Mutation("reserve", {item: "Med kit"})
+]],
+						}
+					end,
+					tools = {
+						stock = {
+							kind = "query",
+							run = function(caller)
+								assert(caller == player)
+								return { count = stock }
+							end,
+						},
+						reserve = {
+							kind = "mutation",
+							run = function(caller, args)
+								assert(caller == player and args.item == "Med kit")
+								env.task.wait(0.05)
+								stock -= 1
+								return { reserved = true }
+							end,
+						},
+					},
+				})
+				env = host.env
+				local chat, remotes = host:client(player)
+				assert(chat.modeLabel.Text == "OFFLINE REPLAY")
+				assert(chat:send("Show stock"))
+				host:tick()
+				local view = chat.views[1].view
+				env.task.spawn(function()
+					Mock.click(assert(view:instanceFor("reserve")))
+				end)
+				assert(stock == 8)
+				host:tick(0.1)
+				assert(stock == 7 and view:instanceFor("label").Text == "Seven remaining")
+				local denied
+				remotes.error.OnClientEvent:Connect(function(_, kind, code)
+					if kind == "tool" then
+						denied = code
+					end
+				end)
+				remotes.request:FireServer(
+					"tool",
+					"wrong_kind",
+					{ name = "reserve", kind = "query", args = "{}" }
+				)
+				assert(denied == "unknown_tool" and stock == 7)
+				chat:destroy()
+				host.server:destroy()
+			end,
+		},
+		{
+			name = "request rate limit is per player and recovers after the window",
+			check = function()
+				local answer = response(body('root = TextContent("Ready")'))
+				local host, requests = buffered({ answer, answer, answer }, { requestsPerMinute = 1 })
+				local first, second = host:client(), host:client()
+				assert(first:send("One") and first:send("Two", { edit = false }))
+				assert(first.errorLabel.Text:find("Too many", 1, true))
+				assert(second:send("Other player") and not second.errorBanner.Visible)
+				assert(#requests == 2)
+				host:tick(61)
+				assert(first:retry() and #requests == 3 and not first.errorBanner.Visible)
+				first:destroy()
+				second:destroy()
+				host.server:destroy()
+			end,
+		},
+	})
+end

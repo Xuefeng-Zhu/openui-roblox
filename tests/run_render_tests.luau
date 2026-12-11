@@ -7,6 +7,39 @@ local Support = require("./support")
 return function(): Support.Counts
 	return Support.run("Native renderer", {
 		{
+			name = "rejected custom actions are empty plans and plain buttons still send their labels",
+			check = function()
+				local env, events = Mock.new(), {}
+				local view = OpenUI.mount(env.Instance.new("Frame"), {
+					env = env,
+					library = Support.library,
+					onAction = function(event)
+						table.insert(events, event)
+					end,
+				})
+				view:setResponse([[
+root = Stack([copy, badLiteral, missing, plain])
+$input = 17
+copy = Button("Copy", @CopyToClipboard($input))
+badLiteral = Button("Wrong", @CopyToClipboard(17))
+missing = Button("Missing", @CopyToClipboard())
+plain = Button("Continue")
+]])
+				for _, id in { "copy", "badLiteral", "missing" } do
+					local control = assert(view:instanceFor(id))
+					Mock.click(control)
+					env.tick()
+					assert(#events == 0, id)
+				end
+				assert(#view._runtime.frame.errors > 0)
+				Mock.click(assert(view:instanceFor("plain")))
+				env.tick()
+				assert(#events == 1 and events[1].type == "continue_conversation")
+				assert(events[1].humanFriendlyMessage == "Continue")
+				view:destroy()
+			end,
+		},
+		{
 			name = "coalesces chunks and retains named nodes on late siblings and finish",
 			check = function()
 				local env = Mock.new()

@@ -252,6 +252,15 @@ function Compiler.compile(raw: Statement, library: Library, final: boolean, refe
 			if action and invalid then
 				failed = true
 			end
+			if
+				component
+				and rawArg
+				and (rawArg.kind ~= "literal" or not Model.isNull(rawArg.value))
+				and not value
+				and LibrarySpec.slot(library, rule) == "action"
+			then
+				value = { kind = "call", pos = rawArg.pos, name = "Action", prefixed = false, args = {} }
+			end
 			if value then
 				props[key] = value
 			elseif rule.default ~= nil then
@@ -301,8 +310,12 @@ function Compiler.compile(raw: Statement, library: Library, final: boolean, refe
 					report("unknown-function", node, name, nil, nil)
 					return { kind = "literal", pos = pos, value = Model.null }
 				end
-				local props, failed = parameters(node, sig, false, library.actions[name] ~= nil, depth)
+				local action = library.actions[name] ~= nil
+				local props, failed = parameters(node, sig, false, action, depth)
 				if failed then
+					if action then
+						return { kind = "call", pos = pos, name = "Action", prefixed = false, args = {} }
+					end
 					return { kind = "literal", pos = pos, value = Model.null }
 				end
 				local args = {}

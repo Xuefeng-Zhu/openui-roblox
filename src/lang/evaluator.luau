@@ -212,7 +212,7 @@ function Evaluator.new(options: Options)
 				(checked.bad and (isAction or not final))
 				or (checked.value == Model.omit and sig.required[key])
 			then
-				return Model.null
+				return if isAction then Model.action({}) else Model.null
 			end
 			if checked.value ~= Model.omit then
 				params[key] = checked.value
@@ -259,7 +259,13 @@ function Evaluator.new(options: Options)
 			end
 			local value = if source then evaluate(source, child, depth) else Model.omit
 			local checked = parameter(value, rule, child, source or node, true)
-			if checked.value ~= Model.omit then
+			if
+				source
+				and (checked.value == Model.omit or checked.bad)
+				and LibrarySpec.slot(library, rule) == "action"
+			then
+				props[key] = Model.action({})
+			elseif checked.value ~= Model.omit then
 				props[key] = checked.value
 			elseif sig.required[key] then
 				if source and not checked.bad then

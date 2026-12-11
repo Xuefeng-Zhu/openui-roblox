@@ -2,6 +2,7 @@
 
 local Model = require("../lang/model")
 local Tree = require("./tree")
+local Calendar = require("./calendar")
 local UI = require("./widgets")
 
 type Context = Tree.Context
@@ -107,6 +108,7 @@ local function input(ctx: Context): any
 		then UI.textValue(value.start) .. " / " .. UI.textValue(value["end"])
 		else UI.textValue(value)
 	local box = Forms.textBox(ctx, "Input", root, display, function(text)
+		ctx.localState.rangeStart = nil
 		if dateRange then
 			local first, last = text:match("^%s*(.-)%s*/%s*(.-)%s*$")
 			write(if first and last then Model.object({ start = first, ["end"] = last }) else text)
@@ -121,6 +123,9 @@ local function input(ctx: Context): any
 		invalid = issue ~= nil,
 	})
 	ctx.expose(box)
+	if date then
+		Calendar(ctx, root, value, write)
+	end
 	Forms.errorText(ctx, root, issue)
 	return root
 end
@@ -242,52 +247,180 @@ end
 local function slider(ctx: Context): any
 	local root = section(ctx)
 	local props, env, theme = ctx.props, ctx.env, ctx.theme
-	local minimum = props.min or 0
-	local maximum = math.max(minimum, props.max or 100)
-	local step =
-		math.max(0.001, props.step or (if props.variant == "discrete" then 1 else (maximum - minimum) / 100))
-	local value, write, issue = bind(ctx, props.defaultValue or { minimum })
-	local numeric = if Model.isArray(value) then tonumber(value[1]) or minimum else minimum
-	local amount = math.clamp(numeric, minimum, maximum)
-	local ratio = if minimum == maximum then 0 else (amount - minimum) / (maximum - minimum)
-	local function adjust(delta: number)
-		local result =
-			math.clamp(minimum + math.round((amount + delta - minimum) / step) * step, minimum, maximum)
-		write({ result })
+	local min = props.min or 0
+	local max = math.max(min, props.max or 100)
+	local span = max - min
+	local step = props.step or 0
+	local increment = if step > 0 then step elseif props.variant == "discrete" then 1 else span / 100
+	local snap = step > 0 or props.variant == "discrete"
+	local value, write, issue = bind(ctx, props.defaultValue or { min })
+	local amounts: { number } = {}
+	for _, item in if Model.isArray(value) then value else {} do
+		table.insert(amounts, math.clamp(tonumber(item) or min, min, max))
+	end
+	if #amounts == 0 then
+		amounts[1] = min
+	end
+	table.sort(amounts)
+	local state = ctx.localState
+	local function ratio(amount: number): number
+		return if span == 0 then 0 else (amount - min) / span
+	end
+	local function selectThumb(index: number)
+		state.thumb = index
+		ctx.invalidate()
+	end
+	local function adjust(index: number, target: number)
+		if snap and increment > 0 and target > min and target < max then
+			target = min + math.round((target - min) / increment) * increment
+		end
+		local amount = math.clamp(target, amounts[index - 1] or min, amounts[index + 1] or max)
+		if amount ~= amounts[index] then
+			amounts[index] = amount
+			write(table.clone(amounts))
+		end
+	end
+	local amountText = {}
+	for _, amount in amounts do
+		table.insert(amountText, string.format("%.6g", amount))
 	end
 	UI.text(
 		ctx,
 		"Amount",
 		root,
-		UI.textValue(props.label or props.name) .. "  ·  " .. string.format("%.4g", amount)
+		UI.textValue(props.label or props.name) .. "  ·  " .. table.concat(amountText, " – ")
 	)
-	local track = UI.frame(ctx, "Track", root, {
+	local track = ctx.part("Track", "TextButton", {
 		LayoutOrder = 1,
+		Size = env.UDim2.new(1, -20, 0, 36),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = false,
+		Selectable = span > 0,
+		Active = span > 0,
+	}, root)
+	local rail = UI.frame(ctx, "Rail", track, {
+		AnchorPoint = env.Vector2.new(0, 0.5),
+		Position = env.UDim2.fromScale(0, 0.5),
 		AutomaticSize = env.Enum.AutomaticSize.None,
 		Size = env.UDim2.new(1, 0, 0, 6),
 		BackgroundTransparency = 0,
 		BackgroundColor3 = theme.raised,
 	})
-	UI.round(ctx, "Track", track, 3)
-	local fill = UI.frame(ctx, "Fill", track, {
+	UI.round(ctx, "Rail", rail, 3)
+	local first = if #amounts == 1 then 0 else ratio(amounts[1])
+	local fill = UI.frame(ctx, "Fill", rail, {
+		Position = env.UDim2.fromScale(first, 0),
 		AutomaticSize = env.Enum.AutomaticSize.None,
-		Size = env.UDim2.fromScale(ratio, 1),
+		Size = env.UDim2.fromScale(ratio(amounts[#amounts]) - first, 1),
 		BackgroundTransparency = 0,
 		BackgroundColor3 = theme.accent,
 	})
 	UI.round(ctx, "Fill", fill, 3)
-	local row = UI.frame(ctx, "Stepper", root, { LayoutOrder = 2 })
-	UI.list(ctx, "Stepper", row, true, 8)
-	for index, delta in { -step, step } do
-		UI.button(ctx, "Step" .. index, row, if delta < 0 then "−" else "+", function()
-			adjust(delta)
-		end, {
-			LayoutOrder = index,
-			Size = env.UDim2.new(0.5, -4, 0, 32),
-			BackgroundColor3 = theme.raised,
-			TextColor3 = theme.text,
+	for index, amount in amounts do
+		local key = "Thumb_" .. index
+		local thumb = UI.frame(ctx, key, track, {
+			AnchorPoint = env.Vector2.new(0.5, 0.5),
+			Position = env.UDim2.fromScale(ratio(amount), 0.5),
+			AutomaticSize = env.Enum.AutomaticSize.None,
+			Size = env.UDim2.fromOffset(16, 16),
+			BackgroundTransparency = 0,
+			BackgroundColor3 = if index == (state.thumb or 1) then theme.accent else theme.muted,
+			ZIndex = if index == (state.thumb or 1) then 2 else 1,
 		})
+		UI.round(ctx, key, thumb, 8)
 	end
+	if span > 0 then
+		ctx.focus(track)
+		local userInput, gui, enum = env.UserInputService, env.GuiService, env.Enum
+		local function targetAt(input: any): number
+			local fraction = (input.Position.X - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1)
+			return min + math.clamp(fraction, 0, 1) * span
+		end
+		ctx.listen("SliderPress", track.InputBegan, function(input)
+			local kind = input.UserInputType
+			if
+				state.drag or (kind ~= enum.UserInputType.MouseButton1 and kind ~= enum.UserInputType.Touch)
+			then
+				return
+			end
+			local target = targetAt(input)
+			local nearest = 1
+			for index = 2, #amounts do
+				if
+					math.abs(amounts[index] - target) < math.abs(amounts[nearest] - target)
+					or amounts[index] == amounts[nearest] and target > amounts[index]
+				then
+					nearest = index
+				end
+			end
+			state.drag = input
+			selectThumb(nearest)
+			adjust(nearest, target)
+			if gui then
+				gui.SelectedObject = track
+			end
+		end)
+		if userInput then
+			ctx.listen("SliderMove", userInput.InputChanged, function(input)
+				local drag = state.drag
+				if
+					drag
+					and (
+						input == drag and drag.UserInputType == enum.UserInputType.Touch
+						or drag.UserInputType == enum.UserInputType.MouseButton1
+							and input.UserInputType == enum.UserInputType.MouseMovement
+					)
+				then
+					adjust(math.min(state.thumb or 1, #amounts), targetAt(input))
+				end
+			end)
+			ctx.listen("SliderRelease", userInput.InputEnded, function(input)
+				local drag = state.drag
+				if
+					drag
+					and (
+						input == drag
+						or drag.UserInputType == enum.UserInputType.MouseButton1
+							and input.UserInputType == enum.UserInputType.MouseButton1
+					)
+				then
+					state.drag = nil
+				end
+			end)
+			ctx.listen("SliderFocusReleased", userInput.WindowFocusReleased, function()
+				state.drag = nil
+			end)
+			ctx.listen("SliderStep", userInput.InputBegan, function(input)
+				if not gui or gui.SelectedObject ~= track or userInput:GetFocusedTextBox() then
+					return
+				end
+				local key = input.KeyCode
+				local keys = enum.KeyCode
+				local index = math.min(state.thumb or 1, #amounts)
+				if key == keys.Left or key == keys.ButtonL1 then
+					adjust(
+						index,
+						if amounts[index] == max and snap
+							then min + math.ceil(span / increment - 1) * increment
+							else amounts[index] - increment
+					)
+				elseif key == keys.Right or key == keys.ButtonR1 then
+					adjust(index, amounts[index] + increment)
+				elseif key == keys.Home then
+					adjust(index, min)
+				elseif key == keys.End then
+					adjust(index, max)
+				elseif #amounts > 1 and (key == keys.Space or key == keys.ButtonA) then
+					selectThumb(index % #amounts + 1)
+				end
+			end)
+		end
+	else
+		state.drag = nil
+	end
+	ctx.expose(track)
 	Forms.errorText(ctx, root, issue)
 	return root
 end

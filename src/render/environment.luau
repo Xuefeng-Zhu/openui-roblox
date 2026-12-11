@@ -14,6 +14,8 @@ export type Environment = {
 	TweenInfo: any,
 	task: any,
 	TextService: any,
+	UserInputService: any,
+	GuiService: any,
 	schedule: (() -> ()) -> () -> (),
 	toolScheduler: Tools.Scheduler,
 }
@@ -33,6 +35,8 @@ return function(): Environment
 		TweenInfo = TweenInfo,
 		task = task,
 		TextService = game:GetService("TextService"),
+		UserInputService = game:GetService("UserInputService"),
+		GuiService = game:GetService("GuiService"),
 		schedule = function(callback)
 			local connection = heartbeat:Once(callback)
 			return function()

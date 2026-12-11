@@ -14,6 +14,7 @@ local suites = {
 	require("./run_mock_tests"),
 	require("./run_render_tests"),
 	require("./run_widget_smoke"),
+	require("./run_native_controls"),
 	require("./run_integrations"),
 	require("./run_llm_tests"),
 }

@@ -107,10 +107,31 @@ return function(): Support.Counts
 						or widget.AutomaticSize == automatic.X
 						or widget.AutomaticSize == automatic.XY
 				)
+				assert(
+					widget.Size.Y.Scale > 0
+						or widget.Size.Y.Offset > 0
+						or widget.AutomaticSize == automatic.Y
+						or widget.AutomaticSize == automatic.XY
+				)
 				if name == "Button" or name == "TextContent" or name == "Tag" then
 					assert(widget.Text == "Sample" and widget.TextSize > 0 and widget.FontFace.Family ~= "")
 				elseif name == "Input" then
 					assert(widget:IsA("TextBox") and not widget.ClearTextOnFocus and widget.Selectable)
+				elseif name == "Slider" then
+					assert(widget:IsA("TextButton") and widget.Size.Y.Offset >= 32)
+					assert(widget:FindFirstChild("Rail").Size.Y.Offset > 0)
+					assert(widget:FindFirstChild("Thumb_1").Size.X.Offset >= 12)
+				elseif name == "DatePicker" then
+					assert(widget.PlaceholderText == "YYYY-MM-DD")
+					local toggle = assert(widget.Parent:FindFirstChild("CalendarToggle"))
+					assert(toggle.Visible and toggle.Size.Y.Offset >= 28 and toggle.Text == "Show calendar")
+				elseif name == "AreaChart" or name == "HorizontalBarChart" or name == "ScatterChart" then
+					local plot = assert(widget:FindFirstChild("Plot"))
+					assert(plot.Visible and plot.Size.Y.Offset >= 75)
+					assert(
+						widget:FindFirstChild("YLabel").Text ~= ""
+							and widget:FindFirstChild("XLabel").Text ~= ""
+					)
 				elseif name == "Stack" or name == "Card" then
 					local layout = assert(widget:FindFirstChildOfClass("UIListLayout"))
 					assert(layout.SortOrder == env.Enum.SortOrder.LayoutOrder)

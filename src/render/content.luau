@@ -423,14 +423,19 @@ mapping.StepsItem = function(ctx)
 	return root
 end
 mapping.Modal = function(ctx)
-	local root = stack(ctx, true)
+	local env, theme = ctx.env, ctx.theme
+	local placeholder = UI.frame(ctx, "root", nil, { Visible = false })
 	local open = ctx.props.open
-	local bound = Model.isBinding(open)
 	local write
-	if bound then
+	if Model.isBinding(open) then
 		open, write = ctx.bind("open", { name = ctx.id .. ":open", value = open, componentType = "modal" })
 	end
-	root.Visible = open == true and (bound or not ctx.localState.closed)
+	if open ~= true then
+		ctx.localState.closed = nil
+	end
+	if open ~= true or ctx.localState.closed then
+		return placeholder
+	end
 	local function close()
 		if write then
 			write(false)
@@ -439,15 +444,69 @@ mapping.Modal = function(ctx)
 		end
 		ctx.invalidate()
 	end
-	heading(ctx, root, "Title", ctx.props.title)
-	UI.button(ctx, "Close", root, "Close", close, {
-		LayoutOrder = 1,
-		Size = ctx.env.UDim2.fromOffset(82, 30),
-		BackgroundColor3 = ctx.theme.raised,
-		TextColor3 = ctx.theme.text,
+	local overlay = ctx.modal(close)
+	overlay.Size = env.UDim2.fromScale(1, 1)
+	overlay.BackgroundTransparency = 1
+	overlay.BorderSizePixel = 0
+	overlay.ZIndex = 100
+	ctx.expose(overlay)
+	local backdrop = ctx.part("Backdrop", "TextButton", {
+		Size = env.UDim2.fromScale(1, 1),
+		BackgroundColor3 = env.Color3.new(0, 0, 0),
+		BackgroundTransparency = 0.35,
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = false,
+		Active = true,
+		Selectable = false,
+		Modal = true,
+	}, overlay)
+	ctx.listen("DismissBackdrop", backdrop.Activated, close)
+	local dialog = UI.panel(ctx, "Dialog", overlay)
+	dialog.Active = true
+	dialog.ZIndex = 2
+	dialog.AutomaticSize = env.Enum.AutomaticSize.None
+	dialog.AnchorPoint = env.Vector2.new(0.5, 0.5)
+	dialog.Position = env.UDim2.fromScale(0.5, 0.5)
+	dialog.Size = env.UDim2.fromScale(0.9, 0.8)
+	dialog.SelectionGroup = true
+	dialog.SelectionBehaviorUp = env.Enum.SelectionBehavior.Stop
+	dialog.SelectionBehaviorDown = env.Enum.SelectionBehavior.Stop
+	dialog.SelectionBehaviorLeft = env.Enum.SelectionBehavior.Stop
+	dialog.SelectionBehaviorRight = env.Enum.SelectionBehavior.Stop
+	local widths = { sm = 360, md = 520, lg = 720 }
+	ctx.part("DialogLimit", "UISizeConstraint", {
+		MaxSize = env.Vector2.new(widths[ctx.props.size] or widths.md, 620),
+	}, dialog)
+	UI.text(ctx, "Title", dialog, ctx.props.title, {
+		Size = env.UDim2.new(1, -82, 0, 36),
+		AutomaticSize = env.Enum.AutomaticSize.None,
+		FontFace = env.Font.fromEnum(theme.boldFont),
+		TextSize = 18,
+		TextTruncate = env.Enum.TextTruncate.AtEnd,
+		TextWrapped = false,
 	})
-	ctx.mount("children", ctx.props.children, root)
-	return root
+	UI.button(ctx, "Close", dialog, "Close", close, {
+		Position = env.UDim2.new(1, 0, 0, 0),
+		AnchorPoint = env.Vector2.new(1, 0),
+		Size = env.UDim2.fromOffset(72, 32),
+		BackgroundColor3 = theme.raised,
+		TextColor3 = theme.text,
+	})
+	local body = ctx.part("DialogBody", "ScrollingFrame", {
+		Position = env.UDim2.fromOffset(0, 42),
+		Size = env.UDim2.new(1, 0, 1, -42),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		CanvasSize = env.UDim2.fromOffset(0, 0),
+		AutomaticCanvasSize = env.Enum.AutomaticSize.Y,
+		ScrollingDirection = env.Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 4,
+		Selectable = false,
+	}, dialog)
+	UI.list(ctx, "DialogBody", body)
+	ctx.mount("children", ctx.props.children, body)
+	return placeholder
 end
 mapping.FollowUpItem = function(ctx)
 	return UI.actionButton(ctx, UI.textValue(ctx.props.text), nil)

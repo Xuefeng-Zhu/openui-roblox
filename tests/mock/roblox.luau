@@ -243,6 +243,57 @@ function Mock.new(): any
 			end,
 		},
 	}
+	env.GuiService = {
+		Select = function(self, ancestor)
+			local selected
+			for _, child in ancestor:GetDescendants() do
+				if child:IsA("GuiObject") and child.Selectable and child.Visible then
+					if not selected or (child.SelectionOrder or 0) < (selected.SelectionOrder or 0) then
+						selected = child
+					end
+				end
+			end
+			self.SelectedObject = selected
+		end,
+	}
+	local focusedBox
+	local selectionChanged = Signal.new()
+	local selection
+	local gui = env.GuiService
+	function gui:GetPropertyChangedSignal(name)
+		assert(name == "SelectedObject")
+		return selectionChanged
+	end
+	env.GuiService = setmetatable(gui, {
+		__index = function(_, key)
+			if key == "SelectedObject" then
+				return selection
+			end
+		end,
+		__newindex = function(self, key, value)
+			if key == "SelectedObject" then
+				if selection ~= value then
+					selection = value
+					selectionChanged:Fire()
+				end
+			else
+				rawset(self, key, value)
+			end
+		end,
+	})
+	env.UserInputService = {
+		InputBegan = Signal.new(),
+		InputChanged = Signal.new(),
+		InputEnded = Signal.new(),
+		WindowFocusReleased = Signal.new(),
+		TextBoxFocused = Signal.new(),
+		GetFocusedTextBox = function()
+			return focusedBox
+		end,
+		IsKeyDown = function(self, key)
+			return self.pressed and self.pressed[key] == true
+		end,
+	}
 	env.Instance = {
 		new = function(class: string)
 			local info = classInfo(class)
@@ -264,14 +315,17 @@ function Mock.new(): any
 				Size = udim2(0, 100, 0, 100),
 				Position = udim2(),
 				AbsoluteSize = vector2(768, 600),
+				AbsolutePosition = vector2(),
 				AnchorPoint = vector2(),
+				Enabled = true,
+				DisplayOrder = 0,
 			}
 			for name in props do
 				if not info.properties[name] then
 					props[name] = nil
 				end
 			end
-			return setmetatable({
+			local instance = setmetatable({
 				_class = info,
 				_props = props,
 				_children = {},
@@ -281,6 +335,23 @@ function Mock.new(): any
 				_destroyed = false,
 				_focused = false,
 			}, mt)
+			if class == "TextBox" then
+				instance.Focused:Connect(function()
+					if focusedBox and focusedBox ~= instance then
+						focusedBox:ReleaseFocus()
+					end
+					focusedBox = instance
+					env.UserInputService.TextBoxFocused:Fire(instance)
+				end)
+				local function clearFocus()
+					if focusedBox == instance then
+						focusedBox = nil
+					end
+				end
+				instance.FocusLost:Connect(clearFocus)
+				instance.Destroying:Connect(clearFocus)
+			end
+			return instance
 		end,
 	}
 	env.TextService = {

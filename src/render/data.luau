@@ -63,29 +63,90 @@ local function legend(ctx: Context, root: any, labels: { any })
 	end
 end
 
+type Point = { number }
+local sampleLimit = 64
+
+local function sampleExtremes(points: { Point }): { Point }
+	if #points <= sampleLimit then
+		return points
+	end
+	-- Keep the endpoints and both extremes in each consecutive bucket.
+	local samples = { points[1] }
+	local buckets = (sampleLimit - 2) // 2
+	for bucket = 0, buckets - 1 do
+		local first = 2 + bucket * (#points - 2) // buckets
+		local last = 1 + (bucket + 1) * (#points - 2) // buckets
+		local low, high = first, first
+		for index = first + 1, last do
+			if points[index][2] < points[low][2] then
+				low = index
+			elseif points[index][2] > points[high][2] then
+				high = index
+			end
+		end
+		table.insert(samples, points[math.min(low, high)])
+		if low ~= high then
+			table.insert(samples, points[math.max(low, high)])
+		end
+	end
+	table.insert(samples, points[#points])
+	return samples
+end
+
+local function binBars(points: { Point }, count: number): { Point }
+	if count <= sampleLimit then
+		return points
+	end
+	local samples = {}
+	for bucket = 1, sampleLimit do
+		local first = 1 + (bucket - 1) * count // sampleLimit
+		local last = math.min(#points, bucket * count // sampleLimit)
+		if first > last then
+			break
+		end
+		local sum = 0
+		for index = first, last do
+			sum += points[index][2] / (last - first + 1)
+		end
+		table.insert(samples, { bucket, sum })
+	end
+	return samples
+end
+
 local function cartesian(ctx: Context): any
 	local props, theme, env = ctx.props, ctx.theme, ctx.env
 	local root = panel(ctx)
+	local kind = ctx.type
+	local horizontal = kind == "HorizontalBarChart"
+	local bar = kind == "BarChart" or horizontal
+	local scatter = kind == "ScatterChart"
+	local radar = kind == "RadarChart"
 	local height = math.clamp(tonumber(props.height) or 166, 75, 400)
+	UI.text(
+		ctx,
+		"YLabel",
+		root,
+		props.yLabel or (if horizontal then "Category" elseif scatter then "Y" else "Value"),
+		{
+			LayoutOrder = -1,
+			TextColor3 = theme.muted,
+			TextSize = 13,
+		}
+	)
 	local plot, rect = drawPlot(ctx, root, height)
-	if props.yLabel then
-		UI.text(ctx, "YLabel", root, props.yLabel, { TextColor3 = theme.muted, TextSize = 13 })
-	end
 	local data, labels = props.series or props.datasets or {}, props.labels or {}
 	local count, low, high = math.max(1, #labels), 0, 0
-	local minX, maxX = 0, 1
-	local series, names = {}, {}
+	local minX, maxX = math.huge, -math.huge
+	local series: { { Point } } = {}
+	local names = {}
 	for _, spec in data do
 		if not Model.isElement(spec) or #series >= 12 then
 			continue
 		end
 		local p = spec.props
-		local points = {}
+		local points: { Point } = {}
 		if p.points then
-			for index, point in p.points do
-				if index > 64 then
-					break
-				end
+			for _, point in p.points do
 				if Model.isElement(point) then
 					local x, y = point.props.x, point.props.y
 					minX, maxX = math.min(minX, x), math.max(maxX, x)
@@ -96,38 +157,115 @@ local function cartesian(ctx: Context): any
 		else
 			count = math.max(count, #(p.values or {}))
 			for index, value in p.values or {} do
-				if index > 64 then
-					break
-				end
 				local y = tonumber(value) or 0
 				low, high = math.min(low, y), math.max(high, y)
 				table.insert(points, { index, y })
 			end
 		end
+		if scatter and #points > sampleLimit then
+			table.sort(points, function(a, b)
+				return a[1] < b[1]
+			end)
+		end
 		table.insert(series, points)
 		table.insert(names, p.name or p.category or "Series")
 	end
-	count = math.min(count, 64)
-	local span = if high == low then 1 else high - low
-	local function scale(y: number): number
-		return 0.9 - 0.8 * ((y - low) / span)
+	if minX > maxX then
+		minX, maxX = 0, 1
+	elseif minX == maxX then
+		minX, maxX = minX - 1, maxX + 1
 	end
-	for tick = 0, 4 do
-		rect("Grid_" .. tick, 0.05, 0.1 + tick / 5, 0.9, 0.004, theme.border)
+	if high == low then
+		high = low + 1
+	end
+	local span = high - low
+	local xStart, xEnd, yStart, yEnd = 0.18, 0.96, 0.08, 0.92
+	local plotWidth, plotHeight = xEnd - xStart, yEnd - yStart
+	local function scale(y: number): number
+		return yEnd - plotHeight * ((y - low) / span)
+	end
+	local function tickLabel(
+		key: string,
+		parent: any,
+		value: string,
+		position: any,
+		width: number,
+		right: boolean
+	)
+		UI.text(ctx, key, parent, value, {
+			AnchorPoint = env.Vector2.new(if right then 1 else 0.5, 0.5),
+			Position = position,
+			Size = env.UDim2.new(width, 0, 0, 16),
+			TextColor3 = theme.muted,
+			TextSize = 12,
+			TextWrapped = false,
+			TextTruncate = env.Enum.TextTruncate.AtEnd,
+			TextXAlignment = if right then env.Enum.TextXAlignment.Right else env.Enum.TextXAlignment.Center,
+			AutomaticSize = env.Enum.AutomaticSize.None,
+		})
+	end
+	local xTicks = UI.frame(ctx, "XTicks", root, {
+		LayoutOrder = 20,
+		Size = env.UDim2.new(1, 0, 0, 16),
+		AutomaticSize = env.Enum.AutomaticSize.None,
+	})
+	local function tickX(key: string, label: string, x: number)
+		tickLabel(key, xTicks, label, env.UDim2.fromScale(math.clamp(x, 0.075, 0.925), 0.5), 0.15, false)
+	end
+	rect("XAxis", xStart, yEnd, plotWidth, 0.006, theme.border)
+	rect("YAxis", xStart, yStart, 0.003, plotHeight, theme.border)
+	local steps = if height < 110 then 2 else 4
+	for tick = 0, steps do
+		local fraction = tick / steps
+		local value = string.format("%.4g", low + span * fraction)
+		if horizontal then
+			local x = xStart + plotWidth * fraction
+			rect("Grid_" .. tick, x, yStart, 0.003, plotHeight, theme.border)
+			tickX("XTick_" .. tick, value, x)
+		else
+			local y = yEnd - plotHeight * fraction
+			rect("Grid_" .. tick, xStart, y, plotWidth, 0.004, theme.border)
+			tickLabel("YTick_" .. tick, plot, value, env.UDim2.new(xStart, -5, y, 0), xStart - 0.01, true)
+		end
+	end
+	if scatter then
+		for tick = 0, 4 do
+			local fraction = tick / 4
+			tickX(
+				"XTick_" .. tick,
+				string.format("%.4g", minX + (maxX - minX) * fraction),
+				xStart + plotWidth * fraction
+			)
+		end
+	else
+		local tickCount = math.min(count, if height < 110 and horizontal then 3 else 5)
+		for tick = 1, tickCount do
+			local index = if tickCount == 1
+				then 1
+				else 1 + math.round((tick - 1) * (count - 1) / (tickCount - 1))
+			local fraction = (index - 0.5) / count
+			local label = UI.textValue(labels[index], tostring(index))
+			if horizontal then
+				tickLabel(
+					"YTick_" .. tick,
+					plot,
+					label,
+					env.UDim2.new(xStart, -5, yStart + fraction * plotHeight, 0),
+					xStart - 0.01,
+					true
+				)
+			else
+				tickX("XTick_" .. tick, label, xStart + plotWidth * fraction)
+			end
+		end
 	end
 	local base = scale(0)
-	local kind = ctx.type
-	local horizontal = kind == "HorizontalBarChart"
-	local bar = kind == "BarChart" or horizontal
-	local scatter = kind == "ScatterChart"
-	local radar = kind == "RadarChart"
 	local pageWidth = if plot.AbsoluteSize.X > 0 then plot.AbsoluteSize.X else 600
 	if not bar then
 		ctx.listen("ResizePlot", plot:GetPropertyChangedSignal("AbsoluteSize"), ctx.invalidate)
 	end
 	local function segment(key: string, x: number, y: number, nx: number, ny: number, tint: any)
 		local dx, dy = (nx - x) * pageWidth, (ny - y) * height
-		local angle = math.deg(math.atan2(dy, dx))
 		rect(
 			key,
 			(nx + x) / 2,
@@ -135,64 +273,57 @@ local function cartesian(ctx: Context): any
 			math.sqrt(dx * dx + dy * dy) / pageWidth,
 			2 / height,
 			tint,
-			angle
+			math.deg(math.atan2(dy, dx))
 		)
 	end
-	for index, points in series do
+	local function categoryX(index: number): number
+		return xStart + plotWidth * (index - 0.5) / count
+	end
+	for index, original in series do
 		local tint = color(ctx, index)
+		local points = if bar then binBars(original, count) else sampleExtremes(original)
 		local px, py, firstX, firstY
 		for pointIndex, point in points do
 			local key = index .. "_" .. pointIndex
-			local slot = 0.86 / count
-			local x = 0.07 + (pointIndex - 0.5) * slot
-			local y = scale(point[2])
+			local x, y = categoryX(point[1]), scale(point[2])
 			if scatter then
-				x = 0.07 + 0.86 * (point[1] - minX) / (maxX - minX)
-			end
-			if radar then
-				local angle = (pointIndex - 1) * math.pi * 2 / math.max(1, #points) - math.pi / 2
+				x = xStart + plotWidth * (point[1] - minX) / (maxX - minX)
+			elseif radar then
+				local angle = (point[1] - 1) * math.pi * 2 / count - math.pi / 2
 				local radius = math.clamp((point[2] - low) / span, 0, 1) * 0.38
-				x, y = 0.5 + math.cos(angle) * radius * height / pageWidth, 0.5 + math.sin(angle) * radius
+				x, y =
+					0.57 + math.cos(angle) * radius * math.min(height / pageWidth, 1),
+					0.5 + math.sin(angle) * radius
 			end
 			if bar then
+				local slot = (if horizontal then plotHeight else plotWidth) / math.min(count, sampleLimit)
 				local width = slot * 0.8 / math.max(1, #series)
-				local cross = x - slot * 0.4 + (index - 1) * width
+				local cross = (if horizontal then yStart else xStart)
+					+ (point[1] - 0.9) * slot
+					+ (index - 1) * width
+				local length = math.max(0.002, math.abs(y - base))
 				if horizontal then
-					rect(
-						"Bar_" .. key,
-						1 - math.max(y, base),
-						cross,
-						math.max(0.002, math.abs(y - base)),
-						width * 0.88,
-						tint
-					)
+					local from = xStart + (yEnd - math.max(y, base)) / plotHeight * plotWidth
+					rect("Bar_" .. key, from, cross, length / plotHeight * plotWidth, width * 0.88, tint)
 				else
-					rect(
-						"Bar_" .. key,
-						cross,
-						math.min(y, base),
-						width * 0.88,
-						math.max(0.002, math.abs(y - base)),
-						tint
-					)
+					rect("Bar_" .. key, cross, math.min(y, base), width * 0.88, length, tint)
 				end
 			else
 				if kind == "AreaChart" then
-					local area = rect(
-						"Area_" .. key,
-						x - slot * 0.51,
-						math.min(y, base),
-						slot * 1.02,
-						math.abs(y - base),
-						tint
-					)
+					local nextPoint = points[pointIndex + 1]
+					local left = if px then (px + x) / 2 else xStart
+					local right = if nextPoint
+						then (x + categoryX(nextPoint[1])) / 2
+						else xStart + plotWidth * #original / count
+					local area =
+						rect("Area_" .. key, left, math.min(y, base), right - left, math.abs(y - base), tint)
 					area.BackgroundTransparency = 0.78
 					area.ZIndex = 2
 				end
 				if px and py and not scatter then
 					segment("Line_" .. key, px, py, x, y, tint)
 				end
-				local pointFrame = rect(
+				local marker = rect(
 					"Point_" .. key,
 					x - 2.5 / pageWidth,
 					y - 2.5 / height,
@@ -200,8 +331,8 @@ local function cartesian(ctx: Context): any
 					5 / height,
 					tint
 				)
-				pointFrame.ZIndex = 4
-				UI.round(ctx, "Point_" .. key, pointFrame, 4)
+				marker.ZIndex = 4
+				UI.round(ctx, "Point_" .. key, marker, 4)
 				firstX, firstY = firstX or x, firstY or y
 				px, py = x, y
 			end
@@ -210,28 +341,18 @@ local function cartesian(ctx: Context): any
 			segment("Close_" .. index, px, py, firstX, firstY, tint)
 		end
 	end
-	if #labels > 0 then
-		local stride = math.max(1, math.ceil(#labels / 6))
-		local selected = {}
-		for index = 1, #labels, stride do
-			table.insert(selected, UI.textValue(labels[index]))
-		end
-		UI.text(ctx, "Ticks", root, table.concat(selected, "   ·   "), {
-			LayoutOrder = 20,
-			TextSize = 12,
+	UI.text(
+		ctx,
+		"XLabel",
+		root,
+		props.xLabel or (if horizontal then "Value" elseif scatter then "X" else "Category"),
+		{
+			LayoutOrder = 30,
+			TextSize = 13,
 			TextColor3 = theme.muted,
 			TextXAlignment = env.Enum.TextXAlignment.Center,
-		})
-	end
-	if props.xLabel then
-		UI.text(
-			ctx,
-			"XLabel",
-			root,
-			props.xLabel,
-			{ LayoutOrder = 30, TextSize = 13, TextColor3 = theme.muted }
-		)
-	end
+		}
+	)
 	legend(ctx, root, names)
 	return root
 end
@@ -240,13 +361,23 @@ local function proportion(ctx: Context): any
 	local props, env = ctx.props, ctx.env
 	local root = panel(ctx)
 	local labels, values = props.labels or {}, props.values or {}
-	local total, bounds = 0, {}
+	local total, bounds, entries = 0, {}, {}
+	local other = 0
 	for index, value in values do
-		if index > 12 then
-			break
+		local amount = math.max(0, tonumber(value) or 0)
+		total += amount
+		if index < 12 or #values <= 12 then
+			bounds[index] = total
+			entries[index] = UI.textValue(labels[index], tostring(index))
+				.. " "
+				.. string.format("%.4g", amount)
+		else
+			other += amount
 		end
-		total += math.max(0, tonumber(value) or 0)
-		bounds[index] = total
+	end
+	if #values > 12 then
+		bounds[12] = total
+		entries[12] = "Other " .. string.format("%.4g", other)
 	end
 	local stacked = ctx.type == "SingleStackedBarChart"
 	local _, rect = drawPlot(ctx, root, if stacked then 30 else 155)
@@ -297,13 +428,6 @@ local function proportion(ctx: Context): any
 				end
 			end
 		end
-	end
-	local entries = {}
-	for index, label in labels do
-		if index > 12 then
-			break
-		end
-		entries[index] = UI.textValue(label) .. " " .. UI.textValue(values[index], "0")
 	end
 	legend(ctx, root, entries)
 	return root

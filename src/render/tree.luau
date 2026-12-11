@@ -30,6 +30,7 @@ export type Context = {
 	listen: (string, any, Callback) -> (),
 	onCleanup: (Callback) -> (),
 	focus: (InstanceLike) -> (),
+	modal: (() -> ()) -> InstanceLike,
 	invalidate: () -> (),
 }
 type Binding = { field: State.Field, cleanup: () -> () }
@@ -59,6 +60,8 @@ export type Driver = {
 	submitForm: (string?) -> (),
 	onSubmit: (string?, InstanceLike, () -> ()) -> (),
 	invalidate: () -> (),
+	modalHost: () -> InstanceLike,
+	registerModal: (InstanceLike, () -> ()) -> (),
 }
 type Pass = {
 	driver: Driver,
@@ -349,6 +352,11 @@ local function update(
 		end,
 		focus = function(instance)
 			table.insert(pass.focus, instance)
+		end,
+		modal = function(close)
+			local overlay = ctx.part("ModalOverlay", "Frame", nil, driver.modalHost())
+			driver.registerModal(overlay, close)
+			return overlay
 		end,
 		invalidate = driver.invalidate,
 	}

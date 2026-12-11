@@ -7,6 +7,7 @@ local Content = require("./content")
 local Actions = require("../lang/actions")
 local Environment = require("./environment")
 local Forms = require("./forms")
+local Focus = require("./focus")
 local Validation = require("../lang/validation")
 local Evaluator = require("../lang/evaluator")
 local LibrarySpec = require("../lang/library_spec")
@@ -45,6 +46,7 @@ type Data = {
 	_factories: { [string]: Registry.Factory },
 	_instances: { [string]: any },
 	_focus: { any },
+	_modalLayer: any,
 	_snapshot: Snapshot,
 	_chunks: { string },
 	_cancel: (() -> ())?,
@@ -84,14 +86,26 @@ local function flushChunks(self: View)
 	end
 end
 
-local function visible(control: any, boundary: any): boolean
-	while control and control ~= boundary do
-		if control.Visible == false then
-			return false
+local function modalHost(self: View): any
+	local ancestor, fallback = self.root.Parent, self.root
+	while ancestor do
+		if ancestor:IsA("ScreenGui") and ancestor.Parent then
+			local layer = self._modalLayer
+			if not layer then
+				layer = self.env.Instance.new("ScreenGui")
+				layer.Name = "OpenUIModals"
+				layer.ResetOnSpawn = false
+				self._modalLayer = layer
+			end
+			layer.DisplayOrder = ancestor.DisplayOrder + 1
+			layer.Parent = ancestor.Parent
+			return layer
+		elseif ancestor:IsA("GuiObject") then
+			fallback = ancestor
 		end
-		control = control.Parent
+		ancestor = ancestor.Parent
 	end
-	return control == boundary
+	return fallback
 end
 
 local function render(self: View, diagnostics: { Model.Diagnostic })
@@ -99,6 +113,10 @@ local function render(self: View, diagnostics: { Model.Diagnostic })
 		return
 	end
 	local frame = self._runtime.frame
+	local modals = {}
+	local gui = self.env.GuiService
+	local selected = gui and gui.SelectedObject
+	local previousIndex = table.find(self._focus, selected)
 	table.clear(self._submitters)
 	local driver: Tree.Driver = {
 		env = self.env,
@@ -167,15 +185,22 @@ local function render(self: View, diagnostics: { Model.Diagnostic })
 		end,
 		submitForm = function(scope)
 			local submitter = self._submitters[scope or ""]
-			if submitter and visible(submitter.instance, self.root) then
+			if submitter and Focus.visible(submitter.instance) then
 				submitter.callback()
 			end
+		end,
+		modalHost = function()
+			return modalHost(self)
+		end,
+		registerModal = function(overlay, close)
+			table.insert(modals, { overlay = overlay, close = close })
 		end,
 		invalidate = function()
 			self:_schedule()
 		end,
 	}
-	self._entry, self._instances, self._focus = Tree.reconcile(driver, self._entry, frame.root, self.content)
+	local entry, instances, controls = Tree.reconcile(driver, self._entry, frame.root, self.content)
+	self._entry, self._instances = entry, instances
 	local statusEntry, statusInstances, statusFocus =
 		Tree.reconcile(driver, self._statusEntry, Status.collect(self._runtime), self.content, 0)
 	self._statusEntry = statusEntry
@@ -183,27 +208,28 @@ local function render(self: View, diagnostics: { Model.Diagnostic })
 		self._instances[id] = instance
 	end
 	local focus = {}
-	for _, controls in { statusFocus, self._focus } do
-		for _, control in controls do
-			if visible(control, self.root) then
+	for _, items in { statusFocus, controls } do
+		for _, control in items do
+			if control.Selectable and Focus.visible(control, self.root) then
 				table.insert(focus, control)
 			end
 		end
 	end
-	for index, control in focus do
-		local previous, following = focus[index - 1], focus[index + 1]
-		if control.NextSelectionUp ~= previous then
-			control.NextSelectionUp = previous
-		end
-		if control.NextSelectionLeft ~= previous then
-			control.NextSelectionLeft = previous
-		end
-		if control.NextSelectionDown ~= following then
-			control.NextSelectionDown = following
-		end
-		if control.NextSelectionRight ~= following then
-			control.NextSelectionRight = following
-		end
+	Focus.link(focus, false)
+	self._focus = focus
+	local modalActive = Focus.updateModals(self, self.env, modals, controls)
+	if #modals == 0 and self._modalLayer then
+		self._modalLayer:Destroy()
+		self._modalLayer = nil
+	end
+	if
+		gui
+		and not modalActive
+		and previousIndex
+		and not table.find(focus, selected)
+		and (gui.SelectedObject == nil or gui.SelectedObject == selected)
+	then
+		gui.SelectedObject = focus[math.min(previousIndex, #focus)]
 	end
 	local pending = self._options.placeholders == true
 		and not self._runtime.finished
@@ -406,6 +432,7 @@ function View.destroy(self: View, rootDestroying: boolean?)
 	cancelFrame(self)
 	table.clear(self._chunks)
 	self._runtime:begin()
+	Focus.updateModals(self, self.env, {}, {})
 	if self._entry then
 		Tree.dispose(self._entry)
 		self._entry = nil
@@ -413,6 +440,14 @@ function View.destroy(self: View, rootDestroying: boolean?)
 	if self._statusEntry then
 		Tree.dispose(self._statusEntry)
 		self._statusEntry = nil
+	end
+	if self._modalLayer then
+		self._modalLayer:Destroy()
+		self._modalLayer = nil
+	end
+	local gui = self.env.GuiService
+	if gui and table.find(self._focus, gui.SelectedObject) then
+		gui.SelectedObject = nil
 	end
 	table.clear(self._instances)
 	table.clear(self._focus)

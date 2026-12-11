@@ -235,6 +235,20 @@ end
 
 local privateKeys = { __openui_loading = true, __openui_refetching = true, __openui_errors = true }
 
+local function property(value: Value, field: string): Value
+	if Model.isArray(value) then
+		if field == "length" then
+			return #value
+		elseif field == "0" or field:match("^[1-9]%d*$") then
+			local index = tonumber(field) :: number
+			return Values.normalize(value[index + 1])
+		end
+	elseif Model.isObject(value) then
+		return Values.normalize(value[field])
+	end
+	return null
+end
+
 function Values.access(value: Value, key: Value, member: boolean): Value
 	if Model.isNull(key) or key == Model.omit then
 		return null
@@ -250,7 +264,7 @@ function Values.access(value: Value, key: Value, member: boolean): Value
 			end
 			local result = table.create(#value)
 			for index, item in value do
-				result[index] = Values.access(item, key, true)
+				result[index] = property(item, field)
 			end
 			return result
 		end
@@ -258,10 +272,8 @@ function Values.access(value: Value, key: Value, member: boolean): Value
 			then tonumber(key)
 			else nil
 		return if index and index >= 0 and index % 1 == 0 then Values.normalize(value[index + 1]) else null
-	elseif Model.isObject(value) then
-		return Values.normalize(value[field])
 	end
-	return null
+	return property(value, field)
 end
 
 local function fieldValue(value: Value, field: string): Value
@@ -273,20 +285,54 @@ end
 
 local comparisons = { ["=="] = true, ["!="] = true, [">"] = true, ["<"] = true, [">="] = true, ["<="] = true }
 
--- Luau has no locale API. Case is a secondary tie breaker for the default
--- Latin ordering, keeping lowercase before uppercase for the same letters.
-local function collation(left: string, right: string): number
-	local a, b = left:lower(), right:lower()
-	if a ~= b then
-		return if a < b then -1 else 1
+-- Match the Godot port's common Latin weights where Luau has no locale API.
+local accents: { [string]: string } = {
+	["à"] = "a1",
+	["á"] = "a2",
+	["â"] = "a3",
+	["ã"] = "a4",
+	["ä"] = "a5",
+	["å"] = "a6",
+	["ç"] = "c1",
+	["è"] = "e1",
+	["é"] = "e2",
+	["ê"] = "e3",
+	["ë"] = "e5",
+	["ì"] = "i1",
+	["í"] = "i2",
+	["î"] = "i3",
+	["ï"] = "i5",
+	["ñ"] = "n4",
+	["ò"] = "o1",
+	["ó"] = "o2",
+	["ô"] = "o3",
+	["õ"] = "o4",
+	["ö"] = "o5",
+	["ø"] = "o6",
+	["ù"] = "u1",
+	["ú"] = "u2",
+	["û"] = "u3",
+	["ü"] = "u5",
+	["ý"] = "y2",
+	["ÿ"] = "y5",
+}
+local lowerLatin: { [string]: string } = { ["Ÿ"] = "ÿ" }
+for point = 0xC0, 0xDE do
+	if point ~= 0xD7 then
+		lowerLatin[utf8.char(point)] = utf8.char(point + 0x20)
 	end
-	for index = 1, math.min(#left, #right) do
-		local x, y = left:byte(index), right:byte(index)
-		if x ~= y then
-			return if x > y then -1 else 1
-		end
+end
+
+local function collationKey(value: string): (string, string, string)
+	local letters, marks, casing = {}, {}, {}
+	for character in value:gmatch(".[\128-\191]*") do
+		local lower = lowerLatin[character] or character:lower()
+		local weight = accents[lower]
+		table.insert(letters, if weight then weight:sub(1, 1) else lower)
+		table.insert(marks, if weight then weight:sub(2) else "0")
+		table.insert(casing, if lower == character then "0" else "1")
 	end
-	return 0
+	return table.concat(letters), table.concat(marks), table.concat(casing)
 end
 
 function Values.builtin(name: string, args: { Value }): Value
@@ -349,20 +395,31 @@ function Values.builtin(name: string, args: { Value }): Value
 		local desc = args[3] == "desc"
 		for index, value in input do
 			local key = fieldValue(value, field)
-			sorted[index] =
-				{ value = value, index = index, numeric = Values.numeric(key), text = Values.string(key) }
+			local letters, marks, casing = collationKey(Values.string(key))
+			sorted[index] = {
+				value = value,
+				index = index,
+				numeric = if key ~= "" then Values.numeric(key) else nil,
+				letters = letters,
+				marks = marks,
+				casing = casing,
+			}
 		end
 		table.sort(sorted, function(a, b)
-			local comparison: number
 			if a.numeric ~= nil and b.numeric ~= nil then
-				comparison = if a.numeric < b.numeric then -1 elseif a.numeric > b.numeric then 1 else 0
+				if a.numeric ~= b.numeric then
+					return if desc then a.numeric > b.numeric else a.numeric < b.numeric
+				end
 			else
-				comparison = collation(a.text, b.text)
+				if a.letters ~= b.letters then
+					return if desc then a.letters > b.letters else a.letters < b.letters
+				elseif a.marks ~= b.marks then
+					return if desc then a.marks > b.marks else a.marks < b.marks
+				elseif a.casing ~= b.casing then
+					return if desc then a.casing > b.casing else a.casing < b.casing
+				end
 			end
-			if comparison == 0 then
-				return a.index < b.index
-			end
-			return if desc then comparison > 0 else comparison < 0
+			return a.index < b.index
 		end)
 		local result = table.create(#sorted)
 		for index, item in sorted do

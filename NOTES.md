@@ -10,7 +10,7 @@ The package is pure Luau. [The public entry point](src/init.luau) exports the pa
 - [LibrarySpec](src/lang/library_spec.luau) imports ordered JSON and supports overlays. The [generated default module](src/library/default.luau) loads all 84 component signatures without filesystem access. [Prompt generation](src/lang/prompt.luau) uses the same active library as the parser and includes tool schemas and optional edit and inline instructions.
 - [Source framing](src/lang/source.luau) reads and writes stored messages, and [serialization](src/lang/serializer.luau) converts evaluated trees back to positional language source. Keep the original program when preserving queries and mutations through edits.
 
-## Verification
+## Phase 1 verification
 
 | Check | Result |
 | --- | ---: |
@@ -26,10 +26,10 @@ The four prompt snapshots matched lang-core at `1d57534909714a1006ad5614444a6bfb
 
 ## Known limits
 
-- Collation uses deterministic common Latin weights, including accents and case, following Godot. Full Unicode collation and locale tailoring can differ.
+- `@Sort` uses deterministic case and accent weights for common Latin and modern Greek text. Supported composed and decomposed spellings compare equally and keep their input order. Other scripts, locale tailoring and some punctuation can differ from JavaScript's `localeCompare`.
 - Completed syntax is cached. Each published frame still rebuilds metadata and evaluates the tree. A framed response can rescan its source to check the prepared prefix.
 - Lexical and evaluation depth, regex work and JSON depth have bounds. Validation implements the 1.0 pattern subset and absolute URL checks with a scheme and host.
-- Roblox Studio execution remains unverified. Selene and `luau-analyze` are scheduled for Phase 4 CI.
+- Roblox Studio execution remains unverified. CI runs StyLua and the Lune suites. Selene and `luau-analyze` remain open.
 
 ## Phase 2 native renderer
 
@@ -55,8 +55,8 @@ The bundled controls have Roblox-specific presentations. Charts use GUI Frames a
 - [LLM core](src/llm/init.luau) parses incremental SSE, frames stored assistant turns and builds Chat Completions requests from the active library. History records each turn after successful completion. The default cap is 12 history pairs and 128 KiB, and request encoding drops older pairs to fit the 192 KiB request cap.
 - [OpenUIServer](src/llm/server.luau) owns credentials, the model request, per-player history, edit sources and tool handlers. The default limits are ten chat requests and sixty tool requests per player per minute, 12 KiB for input, 64 KiB for assembled output, 2 MiB for raw SSE, and a 90-second response deadline. Host tool handlers enforce game-specific authorization and argument checks.
 - [OpenUIChat](src/llm/chat.luau) mounts an embedded native view per new answer, turns `continue_conversation` actions into chat requests and applies completed edits in place. Stop and Retry share the original turn. On failure, a new answer retains its partial view and an edit keeps the previous view and typed fields.
-- The Studio demo defaults to offline replay without a server secret and buffered playback when a provider key is configured. The incremental option uses the Python relay, which accepts an independent relay token and pulls provider SSE while the Roblox server polls for available fragments. The relay demo path and the provider were verified from Lune. Roblox Studio HTTP, Secrets Store access, replication, layout and input remain unverified.
-- The default and demo Rojo builds passed. The Lune suite passed 211/211 checks, including 9 for the LLM and chat layer. Headless Chromium captured the real dashboard replay through the mock server and chat panel. [Chat screenshot](docs/screenshots/chat-dashboard.png)
+- The Studio demo defaults to offline replay without live configuration. Set `RelayURL` and the relay token secret for incremental delivery. The standard-library Python relay reads provider SSE while the Roblox server polls for available fragments. Buffered provider playback is explicitly selectable. Roblox Studio HTTP, Secrets Store access, replication, layout and input remain unverified.
+- Headless Chromium captured the recorded dashboard through the mock server and chat panel. [Chat screenshot](docs/screenshots/chat-dashboard.png)
 
 The manual live smoke used the local incremental relay and Nebius `Qwen/Qwen3-30B-A3B-Instruct-2507`. Times start immediately before the HTTP request and include relay polling and the mock-render tick. The recordings retain the raw model deltas.
 
@@ -67,3 +67,26 @@ The manual live smoke used the local incremental relay and Nebius `Qwen/Qwen3-30
 | Supply shop | 219 | 1,331 ms | 10,167 ms | 0 |
 
 The first supply shop attempt had one action type mismatch. A more explicit prompt asked for the reservation button as a separate Stack child and captured a new, unmodified answer with zero diagnostics. The offline Studio edit examples are short authored patches against the recorded views. [Dashboard recording](examples/replays/dashboard.json) · [Form recording](examples/replays/form.json) · [Supply shop recording](examples/replays/inventory.json)
+
+## Judge follow-up verification
+
+| Suite | Passed |
+| --- | ---: |
+| Level 1 language conformance | 59/59 |
+| Level 2 runtime interactions | 12/12 |
+| Level 2 mock native interactions | 12/12 |
+| Language unit tests | 23/23 |
+| Prompt tests | 5/5 |
+| Roblox mock | 3/3 |
+| Native renderer | 7/7 |
+| Bundled widgets | 84/84 |
+| Native integration | 4/4 |
+| LLM and chat | 9/9 |
+| **Lune total** | **218/218** |
+| HTTP loopback, run separately | 1/1 |
+
+The clean-checkout CLI checks used Lune 0.11.2, Rojo 7.7.1 and StyLua 2.6.0. Both Rojo outputs build at the repository root. The demo source map puts the server Script in `ServerScriptService` and the LocalScript in `StarterPlayerScripts`. The generated library, StyLua and five HTML previews passed. [CI workflow](.github/workflows/ci.yml)
+
+The two-event loopback runs the default relay transport over HTTP with synthetic SSE. Its upstream waits for an acknowledgement triggered by the first visible mock TextLabel. The test checks that the response remains active and the second label is absent at that point, then checks both labels and relay cleanup. In the clean clone, text was visible at 53 ms and the response completed at 72 ms. The manual smoke, recording and bundling commands also passed with a local upstream replaying the checked-in Nebius deltas. [HTTP loopback](tests/loopback_stream.py) · [Visible-text assertions](tests/loopback_stream.luau)
+
+Regression coverage includes all-false required groups, empty plans for rejected actions and source round trips for deferred actions. The collation cases use expected results from Node 22.23.5 with ICU 78.3 and the `en-US` locale. Custom factory recovery restores properties passed through `ctx.part` and tracked direct writes to retained Instances. Errors are deduplicated per frame and clear after a successful redraw. [Click tests](tests/run_render_tests.luau) · [Collation tests](tests/run_language_tests.luau) · [Factory integration tests](tests/run_integrations.luau)

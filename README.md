@@ -26,19 +26,13 @@ In Studio, right-click **ReplicatedStorage** in Explorer, choose **Insert from F
 
 ## Status
 
-Built for the Burn The Chat buildathon (Renderer track). Development continues; this section says what exists today.
+Built for the Burn The Chat Renderer track. Lune passes **218/218** headless checks, including **59/59** official language fixtures, **12/12** runtime interactions and the same **12/12** through mock Roblox controls. Four prompt snapshots match lang-core byte for byte. A fifth test covers a custom library.
 
-**Implemented and tested headlessly (Lune, mocked Roblox Instances):**
-- OpenUI Lang 1.0 streaming parser, evaluator, reactive state, diagnostics and prompt generator. Official conformance fixtures: Level 1 59/59, Level 2 12/12 (also 12/12 through the native renderer). Prompt output matches lang-core byte for byte on 5/5 cases.
-- Native GUI renderer with stable identity across streamed re-renders, live edit/patch, light and dark themes, custom components, queries and mutations with Retry, forms with validation. All 84 bundled components mount.
-- Chat layer: Chat Completions SSE parsing, a server module using `HttpService:RequestAsync`, RemoteEvent delivery to a client chat panel, server-side tools, Stop, Retry and edit turns. Three answers recorded from a live Nebius model are checked in under `examples/replays`.
-- `lune run tests/run_all`: 211/211.
+- All 84 bundled widget signatures mount in a mock that checks property names against Roblox class metadata. Tests cover keyed Instance reuse, mixed child slots, form validation, deferred actions, query retry, factory error recovery and in-place edits. Charts, date entry, sliders and modals use simplified controls.
+- Live chat defaults to incremental delivery when `RelayURL` is set. The HTTP loopback test verifies that the first label is visible in the mock tree before the upstream sends its second event. The offline demo bundles three recordings from Nebius.
+- CI checks both clean-checkout Rojo builds, the demo script classes and placement, the generated library, StyLua, the Lune suites and the HTTP loopback. [CI workflow](.github/workflows/ci.yml)
 
-**Simplified:** charts, date entry, sliders and modals are basic presentations.
-
-**In progress:** CI (StyLua, selene, luau-analyze, Lune suites), an accessibility pass, a Wally release and a demo video.
-
-**Not yet verified in Roblox Studio:** everything above runs against a mocked Instance tree. Execution in Studio or a live experience, string `require` resolution in Roblox, real layout, device and gamepad focus, experience secrets and Roblox networking still need checking. The screenshots are HTML renders of the mock tree, not Roblox captures.
+Studio Play, native layout and input, string `require` resolution, experience secrets and Roblox networking still need Studio verification. The screenshots show HTML renders of the mock tree. Accessibility, a Wally release and a short demo video remain open.
 
 ## Mount a view
 

@@ -166,7 +166,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.authorized():
             return
-        if self.path != "/streams":
+        if urlsplit(self.path).path != "/streams":
             self.reply(404, {"error": "unknown route"})
             return
         try:
@@ -212,7 +212,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         if not self.authorized():
             return
-        match = STREAM_PATH.fullmatch(self.path)
+        match = STREAM_PATH.fullmatch(urlsplit(self.path).path)
         if not match:
             self.reply(404, {"error": "unknown route"})
             return

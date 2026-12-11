@@ -8,6 +8,8 @@ local Model = require("@self/lang/model")
 local Parser = require("@self/lang/parser")
 local Prompt = require("@self/lang/prompt")
 local Render = require("@self/render")
+local Remotes = require("@self/llm/remotes")
+local OpenUIServer = require("@self/llm/server")
 local Runtime = require("@self/lang/runtime")
 local Serializer = require("@self/lang/serializer")
 local Source = require("@self/lang/source")
@@ -36,6 +38,8 @@ return table.freeze({
 	Errors = Errors,
 	LibrarySpec = LibrarySpec,
 	LLM = LLM,
+	OpenUIServer = OpenUIServer,
+	ChatRemotes = Remotes,
 	Parser = Parser,
 	Prompt = Prompt,
 	Runtime = Runtime,

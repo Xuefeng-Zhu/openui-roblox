@@ -1,7 +1,5 @@
 --!strict
 
-local OpenUIPackage = require("../src")
-
 -- Register this factory before mounting. It can be used with a Stack or a schema
 -- slot that accepts InventorySlot.
 return function(OpenUI: any)
@@ -15,7 +13,7 @@ return function(OpenUI: any)
 			action = { ["$ref"] = "#/$defs/ActionExpression" },
 		}, { "item", "quantity", "details", "action" }),
 		required = { "item" },
-	}, function(ctx: OpenUIPackage.ComponentContext)
+	}, function(ctx: any)
 		local env, theme, props = ctx.env, ctx.theme, ctx.props
 		local count, write = ctx.bind("quantity", { name = ctx.id, value = props.quantity })
 		local root = ctx.part("root", "Frame", {

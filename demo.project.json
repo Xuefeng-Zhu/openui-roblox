@@ -3,7 +3,16 @@
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {
-      "OpenUI": { "$path": "src" }
+      "OpenUI": { "$path": "src" },
+      "OpenUIDemoModules": {
+        "$className": "Folder",
+        "DemoReplays": { "$path": "examples/studio-demo/DemoReplays.luau" },
+        "DemoTools": { "$path": "examples/studio-demo/DemoTools.luau" },
+        "InventorySlot": { "$path": "examples/inventory_slot.luau" }
+      }
+    },
+    "ServerScriptService": {
+      "OpenUIDemo": { "$path": "examples/studio-demo/OpenUIDemo.server.luau" }
     },
     "StarterPlayer": {
       "StarterPlayerScripts": {

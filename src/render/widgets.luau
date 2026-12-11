@@ -224,15 +224,6 @@ function Widgets.actionButton(ctx: Context, label: string, action: any): any
 	return control
 end
 
-function Widgets.fallback(ctx: Context): any
-	local root = Widgets.frame(ctx, "root")
-	Widgets.list(ctx, "root", root)
-	for _, key in Model.keys(ctx.props) do
-		ctx.mount(key, ctx.props[key], root)
-	end
-	return root
-end
-
 Widgets.mapping = {
 	Stack = Widgets.container,
 	Card = Widgets.container,

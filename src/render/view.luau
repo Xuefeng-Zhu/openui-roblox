@@ -120,7 +120,9 @@ local function render(self: View)
 				or Content[name]
 				or DataWidgets[name]
 				or Widgets.mapping[name]
-				or Widgets.fallback
+				or function()
+					error("No native factory registered for " .. name, 0)
+				end
 		end,
 		registerField = function(field)
 			return self._runtime:registerField(field)

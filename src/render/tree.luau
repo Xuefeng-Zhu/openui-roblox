@@ -248,7 +248,9 @@ local function update(
 			usedListeners[key] = true
 		end,
 		onCleanup = function(callback)
-			table.insert(node.cleanups, callback)
+			if not node.root then
+				table.insert(node.cleanups, callback)
+			end
 		end,
 		focus = function(instance)
 			table.insert(pass.focus, instance)
@@ -284,6 +286,7 @@ local function update(
 			table.clear(node.children)
 			table.clear(node.listeners)
 			table.clear(node.bindings)
+			table.clear(node.cleanups)
 		end
 		return node
 	end

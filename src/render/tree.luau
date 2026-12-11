@@ -117,7 +117,8 @@ local function update(
 	local orders: { [InstanceLike]: number } = {}
 	local exposed
 	local scope, submit = placement.scope, placement.submit == true
-	local ctx: Context = {
+	local ctx: Context
+	ctx = {
 		id = element.id,
 		type = element.type,
 		props = element.props,
@@ -134,7 +135,7 @@ local function update(
 			end
 			if not instance then
 				instance = driver.env.Instance.new(class)
-				instance.Name = key
+				instance.Name = if key:sub(1, 1) == "\0" then class else key
 				node.parts[key] = instance
 			end
 			usedParts[key] = true
@@ -158,7 +159,12 @@ local function update(
 					submit = submit or (options and options.submit),
 					flex = options and options.flex,
 				}
-			local function walk(item: any, path: string, nested: number)
+			local function nextOrder(): number
+				local value = (orders[container] or 0) + 10
+				orders[container] = value
+				return value
+			end
+			local function walk(item: any, path: string, nested: number, renderText: boolean)
 				if pass.remaining <= 0 or nested > 192 then
 					return
 				end
@@ -174,22 +180,50 @@ local function update(
 						node.children[key] = nil
 						child = nil
 					end
-					local nextOrder = (orders[container] or 0) + 10
-					orders[container] = nextOrder
 					usedChildren[key] = true
 					node.children[key] =
-						update(pass, child, item, container, nextOrder, childPlacement, nested + 1)
+						update(pass, child, item, container, nextOrder(), childPlacement, nested + 1)
+				elseif
+					renderText
+					and (type(item) == "string" or type(item) == "number" or type(item) == "boolean")
+				then
+					local base = "\0text\0" .. path
+					local occurrence = (occurrences[base] or 0) + 1
+					occurrences[base] = occurrence
+					local key = base .. "\0" .. occurrence
+					local env, theme = ctx.env, ctx.theme
+					local label = ctx.part(key, "TextLabel", {
+						Text = tostring(item),
+						TextColor3 = theme.text,
+						TextSize = theme.textSize,
+						FontFace = env.Font.fromEnum(theme.font),
+						TextWrapped = true,
+						TextXAlignment = env.Enum.TextXAlignment.Left,
+						BackgroundTransparency = 1,
+						BorderSizePixel = 0,
+						Size = env.UDim2.new(1, 0, 0, 0),
+						AutomaticSize = env.Enum.AutomaticSize.Y,
+						LayoutOrder = nextOrder(),
+					}, container)
+					if childPlacement.flex then
+						ctx.part(
+							key .. "\0flex",
+							"UIFlexItem",
+							{ FlexMode = env.Enum.UIFlexMode.Fill },
+							label
+						)
+					end
 				elseif Model.isArray(item) then
 					for _, child in item do
-						walk(child, path, nested + 1)
+						walk(child, path, nested + 1, renderText)
 					end
 				elseif Model.isObject(item) then
 					for _, key in Model.keys(item) do
-						walk(item[key], path .. "." .. key, nested + 1)
+						walk(item[key], path .. "." .. key, nested + 1, false)
 					end
 				end
 			end
-			walk(value, slot, depth)
+			walk(value, slot, depth, true)
 		end,
 		bind = function(key, options)
 			local field: State.Field = {

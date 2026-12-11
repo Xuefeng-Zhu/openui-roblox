@@ -5,8 +5,10 @@ local Model = require("./model")
 
 local Source = {}
 local prefix = "]]>openui:"
+local contentMarker = prefix .. "content"
 
 export type Message = { content: string, context: Model.Value, attributes: Model.Object, complete: boolean }
+type Span = { first: number, last: number }
 
 local function marker(line: string): (string?, number?, string?)
 	local start, after, kind, tail = line:find("^%]%]>openui:([a-z]+)(.*)$")
@@ -40,24 +42,48 @@ local function decodeContext(content: string): Model.Value
 	return if ok then context else content
 end
 
-local function readSections(source: string, final: boolean): (Message, number, number)
+local function pendingMarker(line: string): number?
+	if line ~= "" and (prefix:sub(1, #line) == line or line:sub(1, #prefix) == prefix) then
+		return 1
+	end
+	local cut = line:match("()%]%]>[a-z:]*$")
+	return if cut and contentMarker:sub(1, #line - cut + 1) == line:sub(cut) then cut else nil
+end
+
+local function join(source: string, spans: { Span }): string
+	local parts = {}
+	for index, span in spans do
+		parts[index] = source:sub(span.first, span.last)
+	end
+	return table.concat(parts, "\n")
+end
+
+local function readSections(source: string, final: boolean): (Message, { Span })
 	local result: Message = { content = "", context = nil, attributes = Model.object(), complete = false }
-	local contentStart, contentEnd = 1, #source
+	local content: { Span } = {}
+	local context: { Span }? = nil
 	local section = "content"
 	local sectionStart = 1
+	local function append(last: number)
+		if sectionStart <= last then
+			local spans = if section == "content"
+				then content
+				elseif section == "context" then context
+				else nil
+			if spans then
+				table.insert(spans, { first = sectionStart, last = last })
+			end
+		end
+	end
 	local cursor = 1
 	while cursor <= #source do
 		local newline = source:find("\n", cursor, true)
 		local line = source:sub(cursor, if newline then newline - 1 else #source):gsub("\r$", "")
 		local kind, start, tail = marker(line)
 		if not final and not newline then
-			local possible = line:find("]]", 1, true)
-			local remainder = if possible then line:sub(possible) else line
-			if
-				remainder ~= ""
-				and (prefix:sub(1, #remainder) == remainder or remainder:sub(1, #prefix) == prefix)
-			then
-				kind, start = "pending", possible or 1
+			local pending = pendingMarker(line)
+			if pending or kind then
+				kind, start = "pending", pending or start
 			end
 		end
 		if kind and start then
@@ -69,17 +95,17 @@ local function readSections(source: string, final: boolean): (Message, number, n
 					last -= 1
 				end
 			end
-			if section == "content" then
-				contentEnd = last
-			elseif section == "context" then
-				result.context = decodeContext(source:sub(sectionStart, last))
-			end
-			section = kind
+			append(last)
 			sectionStart = (newline or #source) + 1
+			if kind == "end" then
+				result.complete = true
+			else
+				section = kind
+			end
 			if kind == "content" then
-				contentStart, contentEnd = sectionStart, #source
+				table.clear(content)
+				context = nil
 				result.attributes = Model.object()
-				result.context = nil
 				result.complete = false
 				if tail and tail:sub(1, 1) == "?" then
 					for pair in tail:sub(2):gmatch("[^&]+") do
@@ -89,17 +115,18 @@ local function readSections(source: string, final: boolean): (Message, number, n
 						end
 					end
 				end
-			elseif kind == "end" then
-				result.complete = true
+			elseif kind == "context" then
+				context = {}
 			end
 		end
 		cursor = (newline or #source) + 1
 	end
-	if section == "context" then
-		result.context = decodeContext(source:sub(sectionStart))
+	append(#source)
+	if context then
+		result.context = decodeContext(join(source, context))
 	end
-	result.content = source:sub(contentStart, contentEnd)
-	return result, contentStart, contentEnd
+	result.content = join(source, content)
+	return result, content
 end
 
 function Source.readMessage(source: string): Message
@@ -166,11 +193,22 @@ end
 -- Mask discarded source to retain byte positions and original lines for diagnostics.
 function Source.prepare(source: string, final: boolean): string
 	local contentStart, contentEnd = 1, #source
-	if source:find("]]", 1, true) then
-		local _, first, last = readSections(source, final)
-		contentStart, contentEnd = first, last
+	local content = source
+	if source:find("]]>", 1, true) then
+		local _, spans = readSections(source, final)
+		if #spans == 0 then
+			return mask(source)
+		end
+		contentStart, contentEnd = spans[1].first, spans[#spans].last
+		local parts = {}
+		local offset = contentStart
+		for _, span in spans do
+			table.insert(parts, mask(source:sub(offset, span.first - 1)))
+			table.insert(parts, source:sub(span.first, span.last))
+			offset = span.last + 1
+		end
+		content = table.concat(parts)
 	end
-	local content = source:sub(contentStart, contentEnd)
 	if content:find("```", 1, true) then
 		local inside, outside = {}, {}
 		local inBlock, scriptBlock, firstCode = false, false, false

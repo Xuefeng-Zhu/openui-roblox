@@ -91,6 +91,41 @@ return function(): Support.Counts
 			end,
 		},
 		{
+			name = "Stored message framing handles retries and preserves trailing section text",
+			check = function()
+				local source =
+					'root = Text("cut]]>openui:content?library=test%401.0\r\nroot = Stack([body])\r\n]]>openui:end\r\nbody = Text("kept")\r\n]]>openui:context\r\n{"count":2}'
+				local decoded = OpenUI.Source.readMessage(source)
+				assert(decoded.complete and decoded.attributes.library == "test@1.0")
+				assert(
+					decoded.context.count == 2
+						and decoded.content == 'root = Stack([body])\nbody = Text("kept")'
+				)
+				local stream = parser()
+				for index = 1, #source do
+					stream:push(source:sub(index, index))
+				end
+				local result = stream:finish()
+				assert(#result.errors == 0 and root(result).props.children[1].props.text == "kept")
+				Support.equal(
+					result.statements,
+					stream:parse(source).statements,
+					"Stored message stream parity"
+				)
+				local stored =
+					OpenUI.Source.writeMessage(decoded.content, decoded.context, decoded.attributes, true)
+				Support.equal(OpenUI.Source.readMessage(stored), decoded, "Stored message round trip")
+			end,
+		},
+		{
+			name = "An inline context marker is literal source text",
+			check = function()
+				local text = "example ]]>openui:context"
+				local frame = parser():push('root = Text("' .. text .. '")')
+				assert(not frame.incomplete and root(frame).props.text == text)
+			end,
+		},
+		{
 			name = "Deep expressions succeed within the parser limit",
 			check = function()
 				local input = "root = " .. string.rep("(", 128) .. 'Text("deep")' .. string.rep(")", 128)

@@ -26,7 +26,7 @@ The four prompt snapshots matched lang-core at `1d57534909714a1006ad5614444a6bfb
 
 ## Known limits
 
-- `@Sort` uses deterministic case and accent weights for common Latin and modern Greek text. Supported composed and decomposed spellings compare equally and keep their input order. Other scripts, locale tailoring and some punctuation can differ from JavaScript's `localeCompare`.
+- `@Sort` uses CLDR 48 weights and Unicode 17 canonical normalization. The [generator](tools/gen_collation.mjs) selects explicit weights for the covered code-point ranges, decimal digits and matching contractions. Other code points fall back to deterministic code-point order. Locale tailoring and some mixed numeric/text lists can differ from JavaScript's `localeCompare`.
 - Completed syntax is cached. Each published frame still rebuilds metadata and evaluates the tree. A framed response can rescan its source to check the prepared prefix.
 - Lexical and evaluation depth, regex work and JSON depth have bounds. Validation implements the 1.0 pattern subset and absolute URL checks with a scheme and host.
 - Roblox Studio execution remains unverified. CI runs StyLua and the Lune suites. Selene and `luau-analyze` remain open.
@@ -48,14 +48,19 @@ The four prompt snapshots matched lang-core at `1d57534909714a1006ad5614444a6bfb
 
 The benchmark sends 9,782 bytes in 612 chunks of up to 16 bytes, with one simulated Heartbeat per chunk. It includes parsing, evaluation, reconciliation and mock property updates. Studio layout and GPU time are outside this measurement. Headless Chromium rendered four previews from the same mock Instance tree.
 
-The bundled controls have Roblox-specific presentations. Charts use GUI Frames and sample caps, dates use text entry, and sliders use stepped buttons. The modal is an in-flow dismissible panel. Use Roblox asset URIs for images. Unsupported or unloaded images display their alt text. The Markdown subset handles headings, emphasis, strikethrough, bullets, quotes and inline code. Browser links in Markdown are styled text, while action links emit `open_url`. Verify native layout, device focus, asset loading and soft keyboards in Studio. [Roblox ImageLabel documentation](https://create.roblox.com/docs/reference/engine/classes/ImageLabel)
+- Sliders capture mouse and touch movements beyond the track, snap when configured and write the bound number array. Range thumb movement preserves ordering. The same control accepts keyboard and gamepad steps. [Slider implementation](src/render/forms.luau)
+- DatePicker renders a seven-column Gregorian calendar next to the text field. Single selection writes an ISO date. Selecting both range endpoints writes a `{start, end}` object, including ranges that cross months. [Calendar implementation](src/render/calendar.luau)
+- Modals use a ScreenGui above the host when mounted in a ScreenGui. The backdrop and scrollable dialog stay outside the content scroller. Native selection stays within the top modal, and dismissal restores previous focus. [Modal implementation](src/render/content.luau) · [Focus management](src/render/focus.luau)
+- Charts calculate domains and ticks across all samples. Line, area, scatter and radar plots draw at most 64 samples per series by retaining endpoints and bucket extrema. Bar charts average samples in shared category buckets. Proportional charts group excess slices under Other. Some chart variants share the same rendering geometry. [Chart implementation](src/render/data.luau)
+
+Use Roblox asset URIs for images. Unsupported or unloaded images display their alt text. The Markdown subset handles headings, emphasis, strikethrough, bullets, quotes and inline code. Browser links in Markdown are styled text, while action links emit `open_url`. Studio verification remains open for native layout, device focus, asset loading and soft keyboards. [Roblox ImageLabel documentation](https://create.roblox.com/docs/reference/engine/classes/ImageLabel)
 
 ## Phase 3 chat and streaming
 
 - [LLM core](src/llm/init.luau) parses incremental SSE, frames stored assistant turns and builds Chat Completions requests from the active library. History records each turn after successful completion. The default cap is 12 history pairs and 128 KiB, and request encoding drops older pairs to fit the 192 KiB request cap.
 - [OpenUIServer](src/llm/server.luau) owns credentials, the model request, per-player history, edit sources and tool handlers. The default limits are ten chat requests and sixty tool requests per player per minute, 12 KiB for input, 64 KiB for assembled output, 2 MiB for raw SSE, and a 90-second response deadline. Host tool handlers enforce game-specific authorization and argument checks.
 - [OpenUIChat](src/llm/chat.luau) mounts an embedded native view per new answer, turns `continue_conversation` actions into chat requests and applies completed edits in place. Stop and Retry share the original turn. On failure, a new answer retains its partial view and an edit keeps the previous view and typed fields.
-- The Studio demo defaults to offline replay without live configuration. Set `RelayURL` and the relay token secret for incremental delivery. The standard-library Python relay reads provider SSE while the Roblox server polls for available fragments. Buffered provider playback is explicitly selectable. Roblox Studio HTTP, Secrets Store access, replication, layout and input remain unverified.
+- The Studio demo defaults to offline replay without live configuration. With provider credentials in Studio, the server opens a direct authenticated WebStreamClient POST in RawStream mode and feeds bytes to the SSE decoder. Published servers skip that Studio-only API. Auto can use the configured Python relay and then buffered playback when direct delivery is unavailable. Roblox Studio HTTP, Secrets Store access, replication, layout and input remain unverified. [HttpService API](https://create.roblox.com/docs/reference/engine/classes/HttpService#CreateWebStreamClient) · [Stream events and Close](https://create.roblox.com/docs/reference/engine/classes/WebStreamClient) · [Roblox streaming availability](https://devforum.roblox.com/t/http-streaming-now-supports-server-sent-events-in-studio/3905367/1)
 - Headless Chromium captured the recorded dashboard through the mock server and chat panel. [Chat screenshot](docs/screenshots/chat-dashboard.png)
 
 The manual live smoke used the local incremental relay and Nebius `Qwen/Qwen3-30B-A3B-Instruct-2507`. Times start immediately before the HTTP request and include relay polling and the mock-render tick. The recordings retain the raw model deltas.
@@ -68,25 +73,26 @@ The manual live smoke used the local incremental relay and Nebius `Qwen/Qwen3-30
 
 The first supply shop attempt had one action type mismatch. A more explicit prompt asked for the reservation button as a separate Stack child and captured a new, unmodified answer with zero diagnostics. The offline Studio edit examples are short authored patches against the recorded views. [Dashboard recording](examples/replays/dashboard.json) · [Form recording](examples/replays/form.json) · [Supply shop recording](examples/replays/inventory.json)
 
-## Judge follow-up verification
+## Current verification
 
 | Suite | Passed |
 | --- | ---: |
 | Level 1 language conformance | 59/59 |
 | Level 2 runtime interactions | 12/12 |
-| Level 2 mock native interactions | 12/12 |
-| Language unit tests | 23/23 |
+| Level 2 mock-native interactions | 12/12 |
+| Language unit tests | 24/24 |
 | Prompt tests | 5/5 |
 | Roblox mock | 3/3 |
 | Native renderer | 7/7 |
 | Bundled widgets | 84/84 |
+| Native controls and focus | 8/8 |
 | Native integration | 4/4 |
-| LLM and chat | 9/9 |
-| **Lune total** | **218/218** |
-| HTTP loopback, run separately | 1/1 |
+| LLM and chat | 12/12 |
+| **Lune total** | **230/230** |
+| HTTP relay loopback, run separately | 1/1 |
 
-The clean-checkout CLI checks used Lune 0.11.2, Rojo 7.7.1 and StyLua 2.6.0. Both Rojo outputs build at the repository root. The demo source map puts the server Script in `ServerScriptService` and the LocalScript in `StarterPlayerScripts`. The generated library, StyLua and five HTML previews passed. [CI workflow](.github/workflows/ci.yml)
+The clean clone passed both README Rojo builds, the two demo script source-map checks, StyLua, the generated library check and all five HTML previews. The vendored 1.0 fixtures match the upstream checkout. CLDR data and the six Node sort cases regenerated without a diff using Node's ICU 78.3. [CI workflow](.github/workflows/ci.yml) · [Sort fixture generator](tools/gen_sort_fixtures.mjs)
 
-The two-event loopback runs the default relay transport over HTTP with synthetic SSE. Its upstream waits for an acknowledgement triggered by the first visible mock TextLabel. The test checks that the response remains active and the second label is absent at that point, then checks both labels and relay cleanup. In the clean clone, text was visible at 53 ms and the response completed at 72 ms. The manual smoke, recording and bundling commands also passed with a local upstream replaying the checked-in Nebius deltas. [HTTP loopback](tests/loopback_stream.py) · [Visible-text assertions](tests/loopback_stream.luau)
+The direct-stream mock verifies an authenticated POST and shows its first TextLabel while the stream is open and before the provider sends the second event. The separate HTTP loopback runs the fallback relay. Its synthetic upstream waits for the first visible mock label before it sends the second event. This clean-clone run showed the first label at 21 ms and completed at 42 ms. [Direct stream tests](tests/run_llm_tests.luau) · [Relay loopback](tests/loopback_stream.py)
 
-Regression coverage includes all-false required groups, empty plans for rejected actions and source round trips for deferred actions. The collation cases use expected results from Node 22.23.5 with ICU 78.3 and the `en-US` locale. Custom factory recovery restores properties passed through `ctx.part` and tracked direct writes to retained Instances. Errors are deduplicated per frame and clear after a successful redraw. [Click tests](tests/run_render_tests.luau) · [Collation tests](tests/run_language_tests.luau) · [Factory integration tests](tests/run_integrations.luau)
+On the same clone, the parser benchmark processed 636 chunks in 699 ms. The native mock benchmark processed 612 chunks in 1,136 ms with 4.52 ms p95 per chunk. These are headless parser and mock-tree timings.

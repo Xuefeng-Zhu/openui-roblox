@@ -26,13 +26,14 @@ In Studio, right-click **ReplicatedStorage** in Explorer, choose **Insert from F
 
 ## Status
 
-Built for the Burn The Chat Renderer track. Lune passes **218/218** headless checks, including **59/59** official language fixtures, **12/12** runtime interactions and the same **12/12** through mock Roblox controls. Four prompt snapshots match lang-core byte for byte. A fifth test covers a custom library.
+Built for the Burn The Chat Renderer track. Lune passes **230/230** headless checks, including **59/59** official language fixtures, **12/12** runtime interactions and the same **12/12** through mock Roblox controls. Four prompt snapshots match lang-core byte for byte. A fifth test covers a custom library.
 
-- All 84 bundled widget signatures mount in a mock that checks property names against Roblox class metadata. Tests cover keyed Instance reuse, mixed child slots, form validation, deferred actions, query retry, factory error recovery and in-place edits. Charts, date entry, sliders and modals use simplified controls.
-- Live chat defaults to a direct provider stream. The WebStreamClient mock and the separate relay HTTP loopback both verify that the first label is visible before upstream completion. The offline demo bundles three recordings from Nebius.
+- The mock checks native size, visibility and selected layout properties across all 84 bundled widget signatures. Eight additional checks drive slider, calendar, modal and gamepad interactions and verify that late chart samples still affect the plot.
+- `@Sort` uses Unicode CLDR collation data. Six generated cases compare 2,158 inputs with Node's English sorting, including canonical equivalents, Latin, Greek, Cyrillic, digits and punctuation.
+- Live chat defaults to a direct provider stream in Studio. Published servers use a configured relay for incremental delivery. The WebStreamClient mock and relay HTTP loopback verify that the first label is visible before upstream completion. The offline demo bundles three recordings from Nebius. [Roblox streaming availability](https://devforum.roblox.com/t/http-streaming-now-supports-server-sent-events-in-studio/3905367/1)
 - CI checks both clean-checkout Rojo builds, the demo script classes and placement, the generated library, StyLua, the Lune suites and the HTTP loopback. [CI workflow](.github/workflows/ci.yml)
 
-Studio Play, native layout and input, string `require` resolution, experience secrets and Roblox networking still need Studio verification. The screenshots show HTML renders of the mock tree. Accessibility, a Wally release and a short demo video remain open.
+Studio Play, native layout and input, string `require` resolution, experience secrets and Roblox networking still need Studio verification. The screenshots show HTML renders of the mock tree. Screen-reader behavior, a Wally release and a short demo video remain open.
 
 ## Mount a view
 
@@ -72,6 +73,13 @@ Save progress with `view:getState()` and restore it with `view:setState(snapshot
 
 Supply query and mutation handlers as `tools = { provider = { toolName = handler } }`. A handler receives the evaluated arguments and may yield or raise an error. The view shows query progress and Retry, retaining the last successful result during a refresh or after a failed refresh.
 
+## Use the native controls
+
+- Drag a slider with a mouse or touch. A selected slider steps with Left/Right or the gamepad shoulder buttons. Home and End move to its limits. Space or gamepad A changes which thumb a range slider adjusts.
+- Open the DatePicker calendar to pick a single date or the two ends of a range. The text field also accepts an ISO date or a range written as `YYYY-MM-DD / YYYY-MM-DD`.
+- In an open modal, Tab and Shift+Tab cycle through its controls. A gamepad stays within the dialog. Use Close, the backdrop, Escape or gamepad B to dismiss it.
+- Charts label their axes. Large line, area and scatter series retain end samples and bucket extrema. Bar charts show bucket averages when a series needs more than 64 category slots.
+
 ## Themes and custom components
 
 Choose `"light"`, `"dark"`, or a token override table such as `{ mode = "light", accent = Color3.fromRGB(39, 90, 199) }`. See [theme tokens](src/render/theme.luau) for the available colors, fonts, and spacing.
@@ -90,15 +98,15 @@ The preview tool writes self-contained HTML under `out/preview`. The screenshots
 ## Live Studio chat demo
 
 1. In Studio, enable **Allow HTTP Requests** under **File → Experience Settings → Security**. The demo's `BaseURL` and `Model` attributes under **ServerScriptService → OpenUIDemo** default to Nebius and `Qwen/Qwen3-30B-A3B-Instruct-2507`. [Roblox HTTP setup](https://create.roblox.com/docs/cloud-services/http-service)
-2. Add `OPENUI_API_KEY` as a Studio local secret or a hosted experience secret. Scope it to the provider domain. Leave `Transport` at `auto` and press **Play**. The server Script sends an authenticated POST to the provider with `HttpService:CreateWebStreamClient` and parses SSE from the incoming raw chunks. [Roblox Secrets Store](https://create.roblox.com/docs/cloud-services/secrets) · [Roblox WebStreamClient API](https://create.roblox.com/docs/reference/engine/classes/HttpService#CreateWebStreamClient)
-3. For an optional streaming fallback, run the standard-library relay with Python 3.10+ or use the Dockerfile in `tools/`. Set `OPENUI_RELAY_TOKEN` and the relay's own `OPENUI_API_KEY` or `NEBIUS_API_KEY`. Serve port 8788 behind an HTTPS reverse proxy, set the demo's `RelayURL` to that URL, and add a Studio or experience secret named `OPENUI_RELAY_TOKEN` scoped to the relay domain. Set `OPENUI_RELAY_UPSTREAM` on the relay to change its provider URL. [Python relay](tools/stream_relay.py) · [Relay Dockerfile](tools/relay.Dockerfile)
+2. Add `OPENUI_API_KEY` as a Studio local secret scoped to the provider domain. Leave `Transport` at `auto` and press **Play**. The Studio server Script sends an authenticated POST to the provider with `HttpService:CreateWebStreamClient` and parses SSE from the incoming raw chunks. Roblox limits this API to Studio. [Roblox Secrets Store](https://create.roblox.com/docs/cloud-services/secrets) · [WebStreamClient API](https://create.roblox.com/docs/reference/engine/classes/HttpService#CreateWebStreamClient) · [Roblox streaming availability](https://devforum.roblox.com/t/http-streaming-now-supports-server-sent-events-in-studio/3905367/1)
+3. For incremental delivery in a published experience or a streaming fallback in Studio, run the standard-library relay with Python 3.10+ or use the Dockerfile in `tools/`. Set `OPENUI_RELAY_TOKEN` and the relay's own `OPENUI_API_KEY` or `NEBIUS_API_KEY`. Serve port 8788 behind an HTTPS reverse proxy, set the demo's `RelayURL` to that URL, and add a Studio or experience secret named `OPENUI_RELAY_TOKEN` scoped to the relay domain. Set `OPENUI_RELAY_UPSTREAM` on the relay to change its provider URL. [Python relay](tools/stream_relay.py) · [Relay Dockerfile](tools/relay.Dockerfile)
 
 | Panel label | Delivery |
 | --- | --- |
 | **OFFLINE REPLAY** | Replays checked-in answer deltas. The demo uses this mode without live credentials or with `Transport=offline`. |
-| **LIVE · DIRECT STREAMING (AUTO)** | The default live configuration tries the provider stream first. For availability failures before a stream opens, it tries the configured relay and then buffered playback. |
-| **LIVE · INCREMENTAL STREAMING** | The relay is the first available route or `Transport=incremental` explicitly selects it. The server polls for SSE fragments while the upstream runs. |
-| **LIVE · BUFFERED PLAYBACK** | The provider's WebStreamClient API and relay are unavailable at startup, or `Transport=buffered` explicitly selects this mode. `RequestAsync` waits for the entire SSE body before playing its deltas. |
+| **LIVE · DIRECT STREAMING (AUTO)** | Studio tries the provider stream first. For availability failures before a stream opens, it tries the configured relay and then buffered playback. |
+| **LIVE · INCREMENTAL STREAMING** | Published servers prefer the relay when configured. In Studio it is the fallback or can be selected with `Transport=incremental`. The server polls for SSE fragments while the upstream runs. |
+| **LIVE · BUFFERED PLAYBACK** | The configured provider uses buffered playback when direct streaming and the relay are unavailable, or when `Transport=buffered` selects this mode. `RequestAsync` waits for the entire SSE body before playing its deltas. |
 
 The relay accepts authenticated `POST /streams` with a Chat Completions request and returns a stream ID. `GET /streams/{id}?from=0` long-polls for UTF-8 SSE text fragments and returns `chunks`, the next `next` cursor, `done`, and an optional error code. The cursor counts fragments, so retrying a poll with the same cursor can reread them. `DELETE /streams/{id}` releases the buffer and asks the upstream worker to stop. The Stop button keeps the current UI on screen. The server closes a direct stream promptly, releases a relay stream after any pending poll, or lets an outstanding buffered request finish in the background. A failure after a direct stream opens is reported to the chat for manual retry.
 

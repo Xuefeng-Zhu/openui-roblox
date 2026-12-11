@@ -23,6 +23,7 @@ export type Options = {
 	onFrame: ((Result) -> ())?,
 	onErrors: (({ Diagnostic }) -> ())?,
 	onEvent: ((Actions.Event) -> ())?,
+	canDispatch: (() -> boolean)?,
 }
 
 type Data = {
@@ -203,7 +204,7 @@ function Runtime.snapshot(self: Runtime): { state: Object, forms: { [string]: Ob
 end
 
 function Runtime.retry(self: Runtime, name: string)
-	if self.finished then
+	if self.finished and (not self.options.canDispatch or self.options.canDispatch()) then
 		self.tools:refresh(name)
 	end
 end
@@ -219,6 +220,15 @@ function Runtime.press(
 	scope: string?,
 	submit: boolean?
 ): (boolean, { [string]: string }?)
+	local generation = self.generation
+	local function active(): boolean
+		return self.finished
+			and self.generation == generation
+			and (not self.options.canDispatch or self.options.canDispatch())
+	end
+	if not active() then
+		return false, nil
+	end
 	if submit then
 		local failures = self:validate(scope)
 		if next(failures) then
@@ -230,7 +240,6 @@ function Runtime.press(
 	elseif not Model.isAction(action) then
 		return false, nil
 	end
-	local generation = self.generation
 	local completed = Actions.dispatch(action, scope, {
 		set = function(name, value)
 			self:set(name, value)
@@ -247,9 +256,7 @@ function Runtime.press(
 		formState = function(form)
 			return self.store:formState(form)
 		end,
-		active = function()
-			return self.generation == generation
-		end,
+		active = active,
 		emit = self.options.onEvent or function() end,
 	})
 	return completed, nil

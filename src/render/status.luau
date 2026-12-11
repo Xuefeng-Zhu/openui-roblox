@@ -80,7 +80,7 @@ function Status.item(ctx: Context, retry: (string) -> ()): any
 			end, {
 				Size = env.UDim2.fromOffset(104, 34),
 				LayoutOrder = 10,
-			})
+			}, not ctx.actionsEnabled)
 		end
 	elseif p.loading then
 		for index = 1, 2 do

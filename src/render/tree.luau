@@ -20,6 +20,7 @@ export type Context = {
 	localState: Props,
 	scope: string?,
 	submit: boolean,
+	actionsEnabled: boolean,
 	part: (string, string, Props?, InstanceLike?) -> InstanceLike,
 	mount: (string, any, InstanceLike?, Placement?) -> (),
 	bind: (string, FieldOptions) -> (any, (any) -> (), string?),
@@ -48,6 +49,7 @@ type Entry = {
 }
 export type Driver = {
 	env: Environment.Environment,
+	actionsEnabled: boolean,
 	theme: any,
 	draw: (string) -> Draw,
 	isCustom: ((string) -> boolean)?,
@@ -177,6 +179,7 @@ local function update(
 	local ctx: Context
 	ctx = {
 		id = element.id,
+		actionsEnabled = driver.actionsEnabled,
 		type = element.type,
 		props = element.props,
 		env = driver.env,

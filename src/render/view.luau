@@ -53,6 +53,7 @@ type Data = {
 	_placeholder: any,
 	_disposed: boolean,
 	_processing: boolean,
+	_actionsPaused: boolean,
 	_validated: { [string]: boolean },
 	_submitters: { [string]: { instance: any, callback: () -> () } },
 	_lastErrors: { Model.Diagnostic },
@@ -108,6 +109,10 @@ local function modalHost(self: View): any
 	return fallback
 end
 
+local function canDispatch(self: View): boolean
+	return not self._disposed and not self._actionsPaused and #self._chunks == 0
+end
+
 local function render(self: View, diagnostics: { Model.Diagnostic })
 	if self._disposed then
 		return
@@ -120,6 +125,7 @@ local function render(self: View, diagnostics: { Model.Diagnostic })
 	table.clear(self._submitters)
 	local driver: Tree.Driver = {
 		env = self.env,
+		actionsEnabled = self._runtime.finished and canDispatch(self),
 		report = function(diagnostic)
 			for _, previous in diagnostics do
 				if Model.equal(previous, diagnostic) then
@@ -168,6 +174,9 @@ local function render(self: View, diagnostics: { Model.Diagnostic })
 			return nil
 		end,
 		dispatch = function(action, label, scope, submit)
+			if not self._runtime.finished or not canDispatch(self) then
+				return false
+			end
 			if submit then
 				self._validated[scope or ""] = true
 			end
@@ -338,6 +347,7 @@ function View.mount(parent: any, options: Options?): View
 		_lastErrors = {},
 		_disposed = false,
 		_processing = false,
+		_actionsPaused = false,
 	}, View)
 	local tools = table.clone(settings.tools or {}) :: Tools.Options
 	tools.scheduler = tools.scheduler or env.toolScheduler
@@ -345,6 +355,9 @@ function View.mount(parent: any, options: Options?): View
 		library = library,
 		functions = settings.functions,
 		tools = tools,
+		canDispatch = function()
+			return canDispatch(self)
+		end,
 		onFrame = function()
 			self:_schedule()
 		end,
@@ -363,6 +376,11 @@ function View.mount(parent: any, options: Options?): View
 		self:destroy(true)
 	end)
 	return self
+end
+
+function View._pauseActions(self: View, paused: boolean)
+	self._actionsPaused = paused
+	self:_schedule()
 end
 
 function View.push(self: View, chunk: string)

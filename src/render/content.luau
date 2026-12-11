@@ -245,7 +245,7 @@ local function mediaText(ctx: Context): any
 	if p.actionLabel or p.action then
 		UI.button(ctx, "Action", root, p.actionLabel or p.title, function()
 			ctx.dispatch(p.action, p.actionLabel or p.title)
-		end, { LayoutOrder = 40, Size = ctx.env.UDim2.new(1, 0, 0, 32) })
+		end, { LayoutOrder = 40, Size = ctx.env.UDim2.new(1, 0, 0, 32) }, not ctx.actionsEnabled)
 	end
 	return root
 end
@@ -279,7 +279,7 @@ local function collection(ctx: Context): any
 	if p.action then
 		UI.button(ctx, "Action", root, "View details", function()
 			ctx.dispatch(p.action, "View details")
-		end, { LayoutOrder = 10000 })
+		end, { LayoutOrder = 10000 }, not ctx.actionsEnabled)
 	end
 	return root
 end

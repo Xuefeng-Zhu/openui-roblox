@@ -119,7 +119,8 @@ function Widgets.button(
 	parent: any?,
 	label: any,
 	callback: () -> (),
-	extra: Model.Object?
+	extra: Model.Object?,
+	disabled: boolean?
 ): any
 	local env, theme = ctx.env, ctx.theme
 	local settings = {
@@ -136,6 +137,13 @@ function Widgets.button(
 	}
 	for name, item in extra or {} do
 		settings[name] = item
+	end
+	if disabled ~= nil then
+		settings.Active = not disabled
+		settings.Interactable = not disabled
+		settings.AutoButtonColor = not disabled
+		settings.Selectable = not disabled
+		settings.TextTransparency = if disabled then 0.45 else 0
 	end
 	local button = ctx.part(key, "TextButton", settings, parent)
 	Widgets.round(ctx, key, button, 7)
@@ -217,8 +225,8 @@ function Widgets.actionButton(ctx: Context, label: string, action: any): any
 			else theme.raised,
 		TextColor3 = if primary or props.type == "destructive" then theme.onAccent else theme.text,
 		BackgroundTransparency = if props.variant == "ghost" or props.variant == "tertiary" then 1 else 0,
-	})
-	if submit then
+	}, not ctx.actionsEnabled)
+	if submit and ctx.actionsEnabled then
 		ctx.onSubmit(control, activate)
 	end
 	return control

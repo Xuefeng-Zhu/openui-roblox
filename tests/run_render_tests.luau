@@ -7,6 +7,58 @@ local Support = require("./support")
 return function(): Support.Counts
 	return Support.run("Native renderer", {
 		{
+			name = "streaming actions and Enter wait for completion",
+			check = function()
+				local env, calls = Mock.new(), {}
+				local view = OpenUI.mount(env.Instance.new("Frame"), {
+					env = env,
+					tools = {
+						provider = {
+							save = function()
+								table.insert(calls, "save")
+								return true
+							end,
+						},
+					},
+					onAction = function(event)
+						table.insert(calls, event.humanFriendlyMessage)
+					end,
+				})
+				view:push([[
+root = Stack([send, change, link, form])
+send = Button("Send", Action([@Run(m), @ToAssistant("Saved")]))
+change = Button("Change", @Set($changed, true))
+link = Button("Open", @OpenUrl("https://example.com"))
+form = Form("test", Buttons([submit]), [FormControl("Title", title)])
+title = Input("title", "", "text", {required: true})
+submit = Button("Submit")
+]])
+				env.tick()
+				local send = assert(view:instanceFor("send"))
+				assert(not send.Active and not send.AutoButtonColor and send.TextTransparency > 0)
+				for _, id in { "send", "change", "link", "submit" } do
+					view:instanceFor(id).Activated:Fire()
+				end
+				Mock.typeText(view:instanceFor("title"), "", true)
+				env.tick()
+				assert(#calls == 0 and view:getState().state["$changed"] == OpenUI.null)
+				assert(view.root:FindFirstChild("ValidationError", true) == nil)
+				view:push('m = Mutation("save", {})')
+				env.tick()
+				send.Activated:Fire()
+				assert(#calls == 0)
+				view:finish()
+				assert(view:instanceFor("send") == send and send.Active and send.AutoButtonColor)
+				assert(send.TextTransparency == 0)
+				Mock.click(send)
+				assert(#calls == 2 and calls[1] == "save" and calls[2] == "Saved")
+				view:push("root = Stack([])")
+				send.Activated:Fire()
+				assert(#calls == 2)
+				view:destroy()
+			end,
+		},
+		{
 			name = "required checkbox and switch groups reject empty selections on submit",
 			check = function()
 				for _, group in

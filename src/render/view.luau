@@ -2,6 +2,8 @@
 
 local Actions = require("../lang/actions")
 local Environment = require("./environment")
+local Forms = require("./forms")
+local Validation = require("../lang/validation")
 local Evaluator = require("../lang/evaluator")
 local LibrarySpec = require("../lang/library_spec")
 local Model = require("../lang/model")
@@ -42,7 +44,8 @@ type Data = {
 	_placeholder: any,
 	_disposed: boolean,
 	_processing: boolean,
-	_failures: { [string]: { [string]: string } },
+	_validated: { [string]: boolean },
+	_submitters: { [string]: { instance: any, callback: () -> () } },
 }
 local View = {}
 View.__index = View
@@ -78,11 +81,12 @@ local function render(self: View)
 		return
 	end
 	local frame = self._runtime.frame
+	table.clear(self._submitters)
 	local driver: Tree.Driver = {
 		env = self.env,
 		theme = self.theme,
 		draw = function(name)
-			return Widgets.mapping[name] or Widgets.fallback
+			return Forms.mapping[name] or Widgets.mapping[name] or Widgets.fallback
 		end,
 		registerField = function(field)
 			return self._runtime:registerField(field)
@@ -94,18 +98,33 @@ local function render(self: View)
 			self._runtime:writeField(field, value)
 		end,
 		fieldError = function(field)
-			local errors = self._failures[field.scope or ""]
-			return if errors then errors[field.name] else nil
+			if self._validated[field.scope or ""] then
+				return Validation.check(self._runtime:readField(field), field.rules)
+			end
+			return nil
 		end,
 		dispatch = function(action, label, scope, submit)
-			local completed, failures = self._runtime:press(action, label, scope, submit)
 			if submit then
-				self._failures[scope or ""] = failures
+				self._validated[scope or ""] = true
+			end
+			local completed = self._runtime:press(action, label, scope, submit)
+			if submit then
 				self:_schedule()
 			end
 			return completed
 		end,
-		submitForm = function() end,
+		onSubmit = function(scope, instance, callback)
+			local key = scope or ""
+			if not self._submitters[key] then
+				self._submitters[key] = { instance = instance, callback = callback }
+			end
+		end,
+		submitForm = function(scope)
+			local submitter = self._submitters[scope or ""]
+			if submitter and submitter.instance.Visible then
+				submitter.callback()
+			end
+		end,
 		invalidate = function()
 			self:_schedule()
 		end,
@@ -208,7 +227,8 @@ function View.mount(parent: any, options: Options?): View
 		_focus = {},
 		_snapshot = { state = Model.object(), forms = {} },
 		_chunks = {},
-		_failures = {},
+		_validated = {},
+		_submitters = {},
 		_disposed = false,
 		_processing = false,
 	}, View)
@@ -264,7 +284,7 @@ function View.setResponse(self: View, source: string)
 	assert(not self._disposed, "OpenUIView was destroyed")
 	cancelFrame(self)
 	table.clear(self._chunks)
-	table.clear(self._failures)
+	table.clear(self._validated)
 	perform(self, function()
 		self._runtime:mount(source)
 	end)

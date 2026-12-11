@@ -2,9 +2,13 @@
 
 local process = require("@lune/process")
 
+local interactions = require("./run_interactions")
 local suites = {
 	require("./run_conformance"),
-	require("./run_interactions"),
+	interactions,
+	function()
+		return interactions(true)
+	end,
 	require("./run_language_tests"),
 	require("./run_prompt_tests"),
 	require("./run_mock_tests"),

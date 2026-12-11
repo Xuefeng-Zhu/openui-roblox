@@ -48,5 +48,86 @@ return function(): Support.Counts
 				view:destroy()
 			end,
 		},
+		{
+			name = "native submit validates all nine rules and Enter submits the corrected form",
+			check = function()
+				local env = Mock.new()
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env })
+				local events = {}
+				view.action:Connect(function(event)
+					table.insert(events, event)
+				end)
+				local cases = {
+					{ "required: true", "", "yes" },
+					{ "email: true", "wrong", "a@b.co" },
+					{ "url: true", "openui.com", "https://openui.com" },
+					{ "numeric: true", "no", "2" },
+					{ "min: 5", "4", "5" },
+					{ "max: 5", "6", "5" },
+					{ "minLength: 3", "hi", "hey" },
+					{ "maxLength: 3", "long", "yes" },
+					{ 'pattern: "^[A-Z]+$"', "abc", "ABC" },
+				}
+				local statements, controls = {}, {}
+				for index, case in cases do
+					table.insert(controls, "control" .. index)
+					table.insert(
+						statements,
+						string.format('control%d = FormControl("Field %d", field%d)', index, index, index)
+					)
+					table.insert(
+						statements,
+						string.format(
+							'field%d = Input("f%d", "", "text", {%s}, "%s")',
+							index,
+							index,
+							case[1],
+							case[2]
+						)
+					)
+				end
+				view:setResponse(
+					'root = Stack([form])\nform = Form("test", Buttons([save]), ['
+						.. table.concat(controls, ",")
+						.. '])\nsave = Button("Save", Action([@ToAssistant("Save")]))\n'
+						.. table.concat(statements, "\n")
+				)
+				Mock.click(assert(view:instanceFor("save")))
+				env.tick()
+				assert(#events == 0)
+				for index, case in cases do
+					local field = assert(view:instanceFor("field" .. index))
+					assert(
+						field.Parent:FindFirstChild("ValidationError"),
+						"missing validation rule " .. case[1]
+					)
+					Mock.typeText(field, case[3], index == #cases)
+				end
+				env.tick()
+				assert(#events == 1 and events[1].formState.test.f9.value == "ABC")
+				assert(view:instanceFor("field1").Parent:FindFirstChild("ValidationError") == nil)
+				view:destroy()
+			end,
+		},
+		{
+			name = "an edit and state restore retain the mounted TextBox",
+			check = function()
+				local env = Mock.new()
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env })
+				view:setResponse(
+					'root = Stack([field, status])\nfield = Input("callsign", "Callsign")\nstatus = TextContent("Ready")'
+				)
+				local field = assert(view:instanceFor("field"))
+				Mock.typeText(field, "Fox")
+				view:edit('status = TextContent("Connected")')
+				assert(view:instanceFor("field") == field and field.Text == "Fox")
+				local saved = view:getState()
+				Mock.typeText(field, "Raven")
+				view:setState(saved)
+				assert(view:instanceFor("field") == field and field.Text == "Fox")
+				assert(view:instanceFor("status").Text == "Connected")
+				view:destroy()
+			end,
+		},
 	})
 end

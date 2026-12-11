@@ -1,5 +1,7 @@
 --!strict
 
+local OpenUI = require("../src")
+local Mock = require("./mock/roblox")
 local fs = require("@lune/fs")
 local Model = require("../src/lang/model")
 local Runtime = require("../src/lang/runtime")
@@ -53,7 +55,7 @@ local function mountFields(runtime: Runtime.Runtime): ({ [string]: Field }, { [s
 	end
 end
 
-return function(): Support.Counts
+return function(rendered: boolean?): Support.Counts
 	local tests = {}
 	for _, path in Support.cases() do
 		local interactionPath = path .. "/interactions.json"
@@ -88,6 +90,18 @@ return function(): Support.Counts
 						table.insert(events, event)
 					end,
 				})
+				local env = if rendered then Mock.new() else nil
+				local view = if env
+					then OpenUI.mount(env.Instance.new("Frame"), {
+						env = env,
+						library = Support.library,
+						functions = Support.functions,
+						tools = { provider = provider },
+						onAction = function(event)
+							table.insert(events, event)
+						end,
+					})
+					else nil
 				local started = false
 				for _, interaction in fixture.interactions do
 					if interaction.tool then
@@ -95,8 +109,32 @@ return function(): Support.Counts
 					else
 						if not started then
 							local source = Support.source(path)
-							runtime:mount(source)
+							if view then
+								view:setResponse(source)
+							else
+								runtime:mount(source)
+							end
 							started = true
+						end
+						if view then
+							if interaction.click then
+								Mock.click(
+									assert(
+										view:instanceFor(interaction.click),
+										"Missing native button " .. interaction.click
+									)
+								)
+							elseif interaction.type then
+								Mock.typeText(
+									assert(
+										view:instanceFor(interaction.type[1]),
+										"Missing native input " .. interaction.type[1]
+									),
+									interaction.type[2]
+								)
+							end
+							env.tick()
+							continue
 						end
 						local fields, buttons, cleanup = mountFields(runtime)
 						if interaction.click then
@@ -120,16 +158,20 @@ return function(): Support.Counts
 					)
 				end
 				if expected.state then
+					local snapshot = if view then view:getState() else runtime:snapshot()
 					assert(
-						Support.subset(runtime:snapshot().state, expected.state),
-						"State mismatch: " .. Json.encode(runtime:snapshot().state)
+						Support.subset(snapshot.state, expected.state),
+						"State mismatch: " .. Json.encode(snapshot.state)
 					)
 				end
 				if expected.toolCalls then
 					Support.equal(calls, expected.toolCalls, "Tool calls")
 				end
+				if view then
+					view:destroy()
+				end
 			end,
 		})
 	end
-	return Support.run("Level 2 interactions", tests)
+	return Support.run(if rendered then "Level 2 native interactions" else "Level 2 interactions", tests)
 end

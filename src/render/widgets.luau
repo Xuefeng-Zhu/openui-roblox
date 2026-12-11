@@ -153,24 +153,32 @@ function Widgets.container(ctx: Context): any
 	local root = if ctx.type == "Card" and props.variant ~= "clear"
 		then Widgets.panel(ctx, "root")
 		else Widgets.frame(ctx, "root")
-	local flex = {
-		start = "None",
-		center = "None",
-		["end"] = "None",
-		between = "SpaceBetween",
-		around = "SpaceAround",
-		evenly = "SpaceEvenly",
-	}
+	local flex = { between = "SpaceBetween", around = "SpaceAround", evenly = "SpaceEvenly" }
 	local vertical = { start = "Top", center = "Center", ["end"] = "Bottom" }
 	local horizontal = { start = "Left", center = "Center", ["end"] = "Right" }
-	Widgets.list(ctx, "root", root, row, tonumber(props.gap), {
-		Wraps = props.wrap == true,
-		HorizontalFlex = env.Enum.UIFlexAlignment[flex[props.justify] or "None"],
-		HorizontalAlignment = env.Enum.HorizontalAlignment[horizontal[if row
-			then props.justify
-			else props.align] or "Left"],
-		VerticalAlignment = env.Enum.VerticalAlignment[vertical[if row then props.align else props.justify] or "Top"],
-	})
+	local sizes = { none = 0, xs = 4, s = 8, m = 12, l = 18, xl = 24, ["2xl"] = 32 }
+	local gap = tonumber(props.gap) or sizes[props.gap] or ctx.theme.gap
+	local children = props.children or props.buttons
+	local count = if Model.isArray(children) then #children else 0
+	if row and props.wrap and count > 0 then
+		local columns = math.min(count, 3)
+		ctx.part("root_layout", "UIGridLayout", {
+			SortOrder = env.Enum.SortOrder.LayoutOrder,
+			FillDirectionMaxCells = columns,
+			CellPadding = env.UDim2.fromOffset(gap, gap),
+			CellSize = env.UDim2.new(1 / columns, -gap * (columns - 1) / columns, 0, 110),
+		}, root)
+	else
+		Widgets.list(ctx, "root", root, row, gap, {
+			HorizontalFlex = env.Enum.UIFlexAlignment[if row then flex[props.justify] or "Fill" else "None"],
+			HorizontalAlignment = env.Enum.HorizontalAlignment[horizontal[if row
+				then props.justify
+				else props.align] or "Left"],
+			VerticalAlignment = env.Enum.VerticalAlignment[vertical[if row
+				then props.align
+				else props.justify] or "Top"],
+		})
+	end
 	if props.title then
 		Widgets.text(
 			ctx,
@@ -180,19 +188,40 @@ function Widgets.container(ctx: Context): any
 			{ TextSize = 20, FontFace = env.Font.fromEnum(ctx.theme.boldFont) }
 		)
 	end
-	if row and Model.isArray(props.children) and #props.children > 0 then
-		-- A grid gives each direct child a usable width while keeping the child Instances.
-		local columns = if props.wrap then math.min(#props.children, 3) else #props.children
-		local gap = tonumber(props.gap) or ctx.theme.gap
-		ctx.part("root_layout", "UIGridLayout", {
-			SortOrder = env.Enum.SortOrder.LayoutOrder,
-			FillDirectionMaxCells = columns,
-			CellPadding = env.UDim2.fromOffset(gap, gap),
-			CellSize = env.UDim2.new(1 / columns, -gap * (columns - 1) / columns, 0, 96),
-		}, root)
-	end
-	ctx.mount("children", props.children or props.buttons, root)
+	ctx.mount("children", children, root, if row and not props.wrap then { flex = true } else nil)
 	return root
+end
+
+function Widgets.actionButton(ctx: Context, label: string, action: any): any
+	local theme, props = ctx.theme, ctx.props
+	local primary = not props.variant or props.variant == "primary"
+	local submit = primary and (ctx.submit or ctx.scope ~= nil)
+	if submit and Model.isAction(action) then
+		submit = false
+		for _, step in action.steps do
+			if step.name ~= "Set" and step.name ~= "Reset" and step.name ~= "OpenUrl" then
+				submit = true
+				break
+			end
+		end
+	end
+	local function activate()
+		ctx.dispatch(action, label, submit)
+	end
+	local heights = { ["extra-small"] = 28, small = 32, large = 44 }
+	local control = Widgets.button(ctx, "root", nil, label, activate, {
+		Size = ctx.env.UDim2.new(1, 0, 0, heights[props.size] or 36),
+		BackgroundColor3 = if props.type == "destructive"
+			then theme.danger
+			elseif primary then theme.accent
+			else theme.raised,
+		TextColor3 = if primary or props.type == "destructive" then theme.onAccent else theme.text,
+		BackgroundTransparency = if props.variant == "ghost" or props.variant == "tertiary" then 1 else 0,
+	})
+	if submit then
+		ctx.onSubmit(control, activate)
+	end
+	return control
 end
 
 function Widgets.fallback(ctx: Context): any
@@ -213,10 +242,17 @@ Widgets.mapping = {
 			TextSize = if ctx.props.variant == "heading" then 22 else ctx.theme.textSize,
 		})
 	end,
+	TextContent = function(ctx: Context)
+		local size = ctx.props.size or ""
+		local large = size:find("large", 1, true) ~= nil
+		local heavy = size:find("heavy", 1, true) ~= nil
+		return Widgets.text(ctx, "root", nil, ctx.props.text, {
+			TextSize = if large then 26 elseif size:find("small", 1, true) then 13 else ctx.theme.textSize,
+			FontFace = ctx.env.Font.fromEnum(if heavy then ctx.theme.boldFont else ctx.theme.font),
+		})
+	end,
 	Button = function(ctx: Context)
-		return Widgets.button(ctx, "root", nil, ctx.props.label, function()
-			ctx.dispatch(ctx.props.action, ctx.props.label, ctx.submit or ctx.props.type == "submit")
-		end)
+		return Widgets.actionButton(ctx, Widgets.textValue(ctx.props.label), ctx.props.action)
 	end,
 }
 

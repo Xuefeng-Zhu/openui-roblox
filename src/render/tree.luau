@@ -9,7 +9,7 @@ type Callback = (...any) -> ()
 type Props = Model.Object
 type Draw = (Context) -> InstanceLike
 
-export type Placement = { scope: string?, submit: boolean?, scopesForm: boolean? }
+export type Placement = { scope: string?, submit: boolean?, scopesForm: boolean?, flex: boolean? }
 export type FieldOptions = { name: string?, value: any, rules: Props?, componentType: string? }
 export type Context = {
 	id: string,
@@ -25,6 +25,7 @@ export type Context = {
 	bind: (string, FieldOptions) -> (any, (any) -> (), string?),
 	dispatch: (any, any, boolean?) -> boolean,
 	submitForm: () -> (),
+	onSubmit: (InstanceLike, () -> ()) -> (),
 	expose: (InstanceLike) -> (),
 	listen: (string, any, Callback) -> (),
 	onCleanup: (Callback) -> (),
@@ -54,6 +55,7 @@ export type Driver = {
 	fieldError: (State.Field) -> string?,
 	dispatch: (any, any, string?, boolean) -> boolean,
 	submitForm: (string?) -> (),
+	onSubmit: (string?, InstanceLike, () -> ()) -> (),
 	invalidate: () -> (),
 }
 type Pass = {
@@ -150,7 +152,11 @@ local function update(
 			assert(container, "Mount children into an Instance")
 			local childPlacement: Placement = if options and options.scopesForm
 				then options
-				else { scope = scope, submit = submit or (options and options.submit) }
+				else {
+					scope = scope,
+					submit = submit or (options and options.submit),
+					flex = options and options.flex,
+				}
 			local function walk(item: any, path: string, nested: number)
 				if pass.remaining <= 0 or nested > 192 then
 					return
@@ -213,6 +219,9 @@ local function update(
 		dispatch = function(action, label, shouldSubmit)
 			return driver.dispatch(action, label, scope, if shouldSubmit == nil then submit else shouldSubmit)
 		end,
+		onSubmit = function(instance, callback)
+			driver.onSubmit(scope, instance, callback)
+		end,
 		submitForm = function()
 			driver.submitForm(scope)
 		end,
@@ -254,6 +263,9 @@ local function update(
 	local first = exposed or root
 	first.Name = element.id
 	first:SetAttribute("OpenUIComponent", element.type)
+	if placement.flex then
+		ctx.part("Flex", "UIFlexItem", { FlexMode = driver.env.Enum.UIFlexMode.Fill }, root)
+	end
 	if root.LayoutOrder ~= order then
 		root.LayoutOrder = order
 	end

@@ -298,12 +298,18 @@ function Chat._send(self: Chat, value: string, context: Model.Value?, target: Re
 	local id = nextId()
 	local env = self.env
 	local bubble = row(self, "UserMessage")
+	bubble.BackgroundTransparency = 0
+	bubble.BackgroundColor3 = self.theme.raised
+	create(env, "UIPadding", bubble, {
+		PaddingLeft = env.UDim.new(0, 10),
+		PaddingRight = env.UDim.new(0, 10),
+		PaddingTop = env.UDim.new(0, 7),
+		PaddingBottom = env.UDim.new(0, 7),
+	})
 	text(env, self.theme, "TextLabel", bubble, {
-		Size = env.UDim2.new(1, 0, 0, 30),
+		Size = env.UDim2.new(1, 0, 0, 18),
 		AutomaticSize = env.Enum.AutomaticSize.Y,
-		BackgroundTransparency = 0,
-		BackgroundColor3 = self.theme.raised,
-		Text = "  " .. value,
+		Text = value,
 	})
 	local reply = target or replyFor(self)
 	sendTurn(

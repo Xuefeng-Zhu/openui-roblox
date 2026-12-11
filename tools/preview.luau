@@ -2,8 +2,10 @@
 
 local fs = require("@lune/fs")
 local process = require("@lune/process")
+local serde = require("@lune/serde")
 local OpenUI = require("../src")
 local Mock = require("../tests/mock/roblox")
+local ChatHarness = require("../tests/mock/chat")
 
 local env = Mock.new()
 local width = 800
@@ -68,14 +70,15 @@ local function measure(
 	local bottom = if pad then pixels(pad.PaddingBottom, h) else 0
 	local layout = node:FindFirstChildOfClass("UIListLayout")
 	local grid = node:FindFirstChildOfClass("UIGridLayout")
-	local children = {}
-	for _, child in node:GetChildren() do
+	local children, order = {}, {}
+	for index, child in node:GetChildren() do
 		if child:IsA("GuiObject") and child.Visible ~= false then
 			table.insert(children, child)
+			order[child] = index
 		end
 	end
 	table.sort(children, function(a, b)
-		return a.LayoutOrder < b.LayoutOrder
+		return if a.LayoutOrder == b.LayoutOrder then order[a] < order[b] else a.LayoutOrder < b.LayoutOrder
 	end)
 	local inner = math.max(1, w - left - right)
 	local boxes = {}
@@ -147,6 +150,9 @@ local function emit(box: Box, fragments: { string })
 	local node = box.node
 	local css =
 		{ string.format("left:%.2fpx;top:%.2fpx;width:%.2fpx;height:%.2fpx", box.x, box.y, box.w, box.h) }
+	if node:IsA("ScrollingFrame") then
+		table.insert(css, "overflow:hidden")
+	end
 	if node.BackgroundTransparency < 1 then
 		table.insert(
 			css,
@@ -248,6 +254,19 @@ stock = Query("inventory", { zone: $zone })
 panel = Card([TextContent("Storage bays", "large-heavy"), TextContent(stock.summary), TextContent("The last known manifest stays available during a refresh.", "small")])
 ]]
 
+local function saveHTML(name: string, root: any, background: any, height: number)
+	local box = measure(root, width, height, width, height)
+	local html = {
+		'<!doctype html><html lang="en"><meta charset="utf-8"><title>OpenUI Roblox</title>',
+		"<style>*{box-sizing:border-box}body{margin:0;font:15px system-ui;color:white;background:" .. rgb(
+			background
+		) .. "}div{position:absolute;line-height:1.2;overflow:visible}</style><body>",
+	}
+	emit(box, html)
+	table.insert(html, "</body></html>")
+	fs.writeFile(output .. "/" .. name .. ".html", table.concat(html))
+end
+
 local function save(name: string, source: string, theme: string?, interaction: string?)
 	local view = OpenUI.mount(env.Instance.new("Frame"), {
 		env = env,
@@ -278,16 +297,7 @@ local function save(name: string, source: string, theme: string?, interaction: s
 		Mock.click(assert(view:instanceFor(interaction)))
 		env.tick()
 	end
-	local box = measure(view.root, width, 900, width, 900)
-	local html = {
-		'<!doctype html><html lang="en"><meta charset="utf-8"><title>OpenUI Roblox</title>',
-		"<style>*{box-sizing:border-box}body{margin:0;font:15px system-ui;color:white;background:" .. rgb(
-			view.theme.background
-		) .. "}div{position:absolute;line-height:1.2;overflow:visible}</style><body>",
-	}
-	emit(box, html)
-	table.insert(html, "</body></html>")
-	fs.writeFile(output .. "/" .. name .. ".html", table.concat(html))
+	saveHTML(name, view.root, view.theme.background, 900)
 	view:destroy()
 end
 
@@ -296,3 +306,21 @@ save("dashboard", dashboard)
 save("validation", form, nil, "save")
 save("query-retry", query)
 save("light-theme", dashboard, "light")
+
+local recorded = serde.decode("json", fs.readFile("examples/replays/dashboard.json"))
+local host = ChatHarness.new({
+	mode = "offline",
+	interval = 0.02,
+	replay = function()
+		return recorded.chunks
+	end,
+})
+local chat = host:client(nil, { title = "Orbital Station Assistant" })
+assert(chat:send(recorded.prompt))
+for _ = 1, #recorded.chunks + 1 do
+	host:tick(0.03)
+end
+assert(chat.active == nil and chat.views[1].view:instanceFor("root"), "Recorded dashboard did not mount")
+saveHTML("chat-dashboard", chat.root, chat.theme.background, 740)
+chat:destroy()
+host.server:destroy()

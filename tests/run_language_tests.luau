@@ -191,6 +191,34 @@ return function(): Support.Counts
 			end,
 		},
 		{
+			name = "Edits retain the arguments of reachable tools",
+			check = function()
+				local stream = parser()
+				local current = [[root = Stack([panel, title, save])
+panel = Text(obsolete)
+obsolete = Query("old", discardedArgs)
+discardedArgs = {id: 0}
+title = Text(details)
+details = Query("read", {id: inventory.id}, "Loading")
+inventory = Query("list", {})
+save = Button("Save", @Run(saving))
+saving = Mutation("save", args)
+args = {value: "Ready"}
+$draft = "saved"]]
+				local result = stream:parse(stream:merge(current, "root = Stack([title, save])"))
+				local names = {}
+				for index, statement in result.statements do
+					names[index] = statement.id
+				end
+				Support.equal(
+					names,
+					{ "root", "title", "details", "inventory", "save", "saving", "args", "$draft" },
+					"Remaining statements"
+				)
+				assert(#result.errors == 0)
+			end,
+		},
+		{
 			name = "Public API loads the bundled library without a filesystem",
 			check = function()
 				local stream = OpenUI.Parser.new()

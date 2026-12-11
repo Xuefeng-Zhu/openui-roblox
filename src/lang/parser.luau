@@ -418,13 +418,6 @@ function Parser.merge(self: Parser, current: string, patch: string): string
 			refs[name] = Dependencies.references(raw[name].expression)
 		end
 		kept = Dependencies.reachable(raw, order, refs, "root", true)
-		-- Arguments of tool declarations keep their referenced values reachable.
-		local toolReach = Dependencies.reachable(raw, order, refs, "root")
-		for name in toolReach do
-			if raw[name].kind == "value" then
-				kept[name] = true
-			end
-		end
 	end
 	local lines = {}
 	for _, name in order do

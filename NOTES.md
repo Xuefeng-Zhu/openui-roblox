@@ -29,8 +29,23 @@ The four prompt snapshots matched lang-core at `1d57534909714a1006ad5614444a6bfb
 - Collation uses deterministic common Latin weights, including accents and case, following Godot. Full Unicode collation and locale tailoring can differ.
 - Completed syntax is cached. Each published frame still rebuilds metadata and evaluates the tree. A framed response can rescan its source to check the prepared prefix.
 - Lexical and evaluation depth, regex work and JSON depth have bounds. Validation implements the 1.0 pattern subset and absolute URL checks with a scheme and host.
-- Roblox Studio execution and native interactions remain unverified. Selene and `luau-analyze` are scheduled for Phase 4 CI.
+- Roblox Studio execution remains unverified. Selene and `luau-analyze` are scheduled for Phase 4 CI.
 
-## Phase 2 handoff
+## Phase 2 native renderer
 
-Mount native Instances from the shared runtime's `onFrame` callback. Reconcile by component slot, statement ID and occurrence, and omit unresolved children. Register field lifetimes against the relevant form scope, route changes through `writeField`, and route buttons through `press`. Use the runtime's injected scheduler for refresh intervals and replay all 12 Level 2 cases through the mounted Instances.
+[The view](src/render/view.luau) coalesces incoming chunks on Heartbeat before parsing and mounting. [Reconciliation](src/render/tree.luau) retains native Instances by parent, slot, statement ID and occurrence. Edits merge on the same view and keep compatible TextBoxes and typed values. The opt-in stream placeholder is a single view-level skeleton, while query progress and errors appear independently of the stream setting.
+
+[Forms](src/render/forms.luau) register scoped fields with the runtime, show all nine validation rules inline, and route Enter to a scoped submit button. Native buttons send action plans through the shared dispatcher. [Tool status](src/render/status.luau) exposes loading, refresh, failure and Retry. The runtime retains successful query data through a failed refresh. [Registration](src/render/registry.luau) builds the active library used by mounting and prompt generation. Factories can keep local UI state, mount child slots, bind fields and dispatch actions.
+
+| Phase 2 check | Result |
+| --- | ---: |
+| Level 2 through native mock Instances | 12/12 |
+| Bundled component signatures | 84/84 |
+| Mock lifecycle and scheduling | 2/2 |
+| Renderer identity, omission, validation and edit tests | 4/4 |
+| Query recovery and custom component integration | 2/2 |
+| Native stream benchmark | 730.47 ms total, 1.001 ms median, 2.634 ms p95 |
+
+The benchmark sends 9,782 bytes in 612 chunks of up to 16 bytes, with one simulated Heartbeat per chunk. It includes parsing, evaluation, reconciliation and mock property updates. Studio layout and GPU time are outside this measurement. Headless Chromium rendered four previews from the same mock Instance tree.
+
+The bundled controls have Roblox-specific presentations. Charts use GUI Frames and sample caps, dates use text entry, and sliders use stepped buttons. The modal is an in-flow dismissible panel. Use Roblox asset URIs for images. Unsupported or unloaded images display their alt text. The Markdown subset handles headings, emphasis, strikethrough, bullets, quotes and inline code. Browser links in Markdown are styled text, while action links emit `open_url`. Verify native layout, device focus, asset loading and soft keyboards in Studio. [Roblox ImageLabel documentation](https://create.roblox.com/docs/reference/engine/classes/ImageLabel)

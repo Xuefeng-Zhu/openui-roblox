@@ -183,7 +183,7 @@ local function openQuote(line: string, quote: string, allow: boolean): string
 		end
 		cursor += 1
 	end
-	return if quote == '"' then quote else ""
+	return quote
 end
 
 local function mask(text: string): string

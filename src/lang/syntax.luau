@@ -232,11 +232,9 @@ function Syntax.segment(
 				break
 			end
 			if #brackets == 0 and #branches == 0 then
-				local nextCharacter = Lexer.lookahead(source, cursor.offset)
+				local nextCharacter, nextOffset = Lexer.lookahead(source, cursor.offset, true)
 				if nextCharacter ~= "?" then
-					local splitComment = nextCharacter == "/"
-						and source:sub(-1) == "/"
-						and source:find("%S", cursor.offset) == #source
+					local splitComment = nextCharacter == "/" and nextOffset == #source
 					if final or (nextCharacter ~= "" and not splitComment) then
 						nextCursor = table.clone(cursor)
 						nextCursor.previous = ""

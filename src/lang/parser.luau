@@ -230,7 +230,7 @@ local function advance(self: Parser, final: boolean): Program
 		local prefixEnd = self._cursor.offset - 1
 		if
 			prepared:sub(1, prefixEnd) ~= self._prepared:sub(1, prefixEnd)
-			or Lexer.lookahead(prepared, self._cursor.offset) == "?"
+			or Lexer.lookahead(prepared, self._cursor.offset, true) == "?"
 		then
 			self._cursor = Lexer.start()
 			table.clear(self._raw)

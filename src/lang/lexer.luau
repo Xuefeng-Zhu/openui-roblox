@@ -42,29 +42,38 @@ function Lexer.start(): Cursor
 end
 
 function Lexer.advance(source: string, cursor: Cursor, nextByte: number)
-	local lastNewline = cursor.offset - cursor.column
-	local newline = source:find("\n", cursor.offset, true)
-	while newline and newline < nextByte do
+	local consumed = source:sub(cursor.offset, nextByte - 1)
+	local lastNewline = 0
+	for newline in consumed:gmatch("()\n") do
 		cursor.line += 1
 		lastNewline = newline
-		newline = source:find("\n", newline + 1, true)
 	end
-	cursor.column = nextByte - lastNewline
+	cursor.column = if lastNewline > 0 then #consumed - lastNewline + 1 else cursor.column + #consumed
 	cursor.offset = nextByte
 end
 
--- Used only at a provisional depth-zero newline. Comments count as whitespace.
-function Lexer.lookahead(source: string, offset: number): string
+function Lexer.lookahead(source: string, offset: number, tokensOnly: boolean?): (string, number?)
 	local first = source:find("%S", offset)
 	while first do
 		local character = source:sub(first, first)
-		if character ~= "#" and source:sub(first, first + 1) ~= "//" then
-			return character
+		local following = source:sub(first + 1, first + 1)
+		if character == "#" or character == "/" and following == "/" then
+			local newline = source:find("\n", first, true)
+			first = if newline then source:find("%S", newline + 1) else nil
+		elseif
+			not tokensOnly
+			or punctuation[character]
+			or character:match("[%w_]")
+			or character == '"'
+			or character == "'"
+			or ((character == "$" or character == "@") and following:match("[%a_]"))
+		then
+			return character, first
+		else
+			first = source:find("%S", first + 1)
 		end
-		local newline = source:find("\n", first, true)
-		first = if newline then source:find("%S", newline + 1) else nil
 	end
-	return ""
+	return "", nil
 end
 
 local function readString(source: string, start: number, quote: string): (string, number, boolean)

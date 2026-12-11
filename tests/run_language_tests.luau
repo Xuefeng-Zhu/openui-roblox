@@ -71,7 +71,7 @@ return function(): Support.Counts
 			name = "CRLF and multiline ternary across every split point",
 			check = function()
 				local source =
-					'root = true\r\n  // comment\r\n  ? Text(data.label)\r\n  : {label: "else"}\r\ndata = {label: "yes"}'
+					'root = true\r\n  // comment\r\n  ; ? Text(data.label)\r\n  : {label: "else"}\r\ndata = {label: "yes"}'
 				local stream = parser()
 				local expected = stream:parse(source)
 				assert(root(expected).props.text == "yes")
@@ -134,6 +134,13 @@ return function(): Support.Counts
 				local failed = parser():parse(excessive)
 				assert(failed.root == nil and failed.errors[1].code == "parse-exception")
 				assert(failed.errors[1].position ~= nil)
+			end,
+		},
+		{
+			name = "A fence-like line inside a quoted literal stays part of the string",
+			check = function()
+				local source = "```openui-lang\nroot = Text('before\n```\nafter')\n```"
+				assert(root(parser():parse(source)).props.text == "before\n```\nafter")
 			end,
 		},
 		{

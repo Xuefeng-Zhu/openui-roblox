@@ -1,0 +1,243 @@
+--!strict
+
+local Model = require("./model")
+local Actions = require("./actions")
+local Errors = require("./errors")
+local Evaluator = require("./evaluator")
+local LibrarySpec = require("./library_spec")
+local Parser = require("./parser")
+local State = require("./state")
+local Tools = require("./tools")
+
+type Object = Model.Object
+type Value = Model.Value
+type Diagnostic = Model.Diagnostic
+type Result = Model.Result
+
+export type Options = {
+	library: LibrarySpec.Library?,
+	functions: Evaluator.Functions?,
+	tools: Tools.Options?,
+	state: Object?,
+	forms: { [string]: Object }?,
+	onFrame: ((Result) -> ())?,
+	onErrors: (({ Diagnostic }) -> ())?,
+	onEvent: ((Actions.Event) -> ())?,
+}
+
+type Data = {
+	options: Options,
+	parser: Parser.Parser,
+	store: State.State,
+	tools: Tools.Tools,
+	frame: Result,
+	program: Parser.Program,
+	source: string,
+	finished: boolean,
+	generation: number,
+	_lastErrors: { Diagnostic },
+}
+
+local Runtime = {}
+Runtime.__index = Runtime
+export type Runtime = typeof(setmetatable({} :: Data, Runtime))
+
+local function evaluator(self: Runtime)
+	return Evaluator.new({
+		library = self.parser.library,
+		functions = self.parser.functions,
+		statements = self.program.byName,
+		state = self.store.values,
+		tools = if self.finished then self.tools:values() else nil,
+		final = self.finished,
+	})
+end
+
+local function notifyErrors(self: Runtime, errors: { Diagnostic })
+	if not Model.equal(errors, self._lastErrors) then
+		self._lastErrors = errors
+		if self.options.onErrors then
+			self.options.onErrors(errors)
+		end
+	end
+end
+
+local function publish(self: Runtime): Result
+	local frame = self.parser:evaluate(
+		self.program,
+		self.store.values,
+		if self.finished then self.tools:values() else nil,
+		if self.finished then self.tools:errors() else nil
+	)
+	if self.options.onFrame then
+		local success, problem = pcall(self.options.onFrame, frame)
+		if not success then
+			frame.root = self.frame.root
+			table.insert(frame.errors, Errors.new("runtime", "render-error", tostring(problem), frame.entry))
+		end
+	end
+	self.frame = frame
+	if self.finished then
+		notifyErrors(self, frame.errors)
+	end
+	return frame
+end
+
+function Runtime.new(options: Options?): Runtime
+	local settings: Options = options or {}
+	local parser = Parser.new(settings.library, settings.functions)
+	local program = parser:pushProgram("")
+	local store = State.new(settings.state, settings.forms)
+	local data = {
+		options = settings,
+		parser = parser,
+		store = store,
+		tools = nil :: any,
+		frame = parser:evaluate(program, store.values),
+		program = program,
+		source = "",
+		finished = false,
+		generation = 0,
+		_lastErrors = {},
+	}
+	local self: Runtime = setmetatable(data, Runtime)
+	self.tools = Tools.new(settings.tools or {}, function()
+		return evaluator(self)
+	end, function()
+		return self.store.values
+	end, function()
+		publish(self)
+	end)
+	return self
+end
+
+function Runtime.begin(self: Runtime)
+	self.tools:pause()
+	self.parser:begin()
+	self.source = ""
+	self.finished = false
+	self.generation += 1
+	self.program = self.parser:pushProgram("")
+	notifyErrors(self, {})
+end
+
+function Runtime.push(self: Runtime, chunk: string): Result
+	if self.finished then
+		self:begin()
+	end
+	self.source ..= chunk
+	self.program = self.parser:pushProgram(chunk)
+	self.store:applyDefaults(self.program.defaults)
+	return publish(self)
+end
+
+function Runtime.finish(self: Runtime): Result
+	if not self.finished then
+		self.program = self.parser:finishProgram()
+		self.store:applyDefaults(self.program.defaults)
+		self.tools:mount(self.program)
+		self.finished = true
+		publish(self)
+		self.tools:refresh()
+	end
+	return self.frame
+end
+
+function Runtime.mount(self: Runtime, source: string): Result
+	self:begin()
+	self.source = source
+	self.parser:pushProgram(source)
+	return self:finish()
+end
+
+function Runtime.merge(self: Runtime, patch: string): Result
+	return self:mount(self.parser:merge(self.source, patch))
+end
+
+local function stateChanged(self: Runtime)
+	publish(self)
+	self.tools:refresh()
+end
+
+function Runtime.set(self: Runtime, name: string, value: Value)
+	if self.store:write(name, value) then
+		stateChanged(self)
+	end
+end
+
+function Runtime.reset(self: Runtime, name: string)
+	if self.store:reset(name) then
+		stateChanged(self)
+	end
+end
+
+function Runtime.registerField(self: Runtime, field: State.Field): () -> ()
+	return self.store:register(field)
+end
+
+function Runtime.readField(self: Runtime, field: State.Field): Value
+	return self.store:readField(field)
+end
+
+function Runtime.writeField(self: Runtime, field: State.Field, value: Value)
+	if self.store:writeField(field, value) then
+		stateChanged(self)
+	end
+end
+
+function Runtime.validate(self: Runtime, scope: string?): { [string]: string }
+	return self.store:validate(scope)
+end
+
+function Runtime.snapshot(self: Runtime): { state: Object, forms: { [string]: Object } }
+	return self.store:snapshot()
+end
+
+function Runtime.toolStatus(self: Runtime, name: string): Object?
+	return self.tools:status(name)
+end
+
+function Runtime.press(
+	self: Runtime,
+	action: Value,
+	label: Value,
+	scope: string?,
+	submit: boolean?
+): (boolean, { [string]: string }?)
+	if submit then
+		local failures = self:validate(scope)
+		if next(failures) then
+			return false, failures
+		end
+	end
+	if Model.isNull(action) then
+		action = Actions.default(label)
+	elseif not Model.isAction(action) then
+		return false, nil
+	end
+	local generation = self.generation
+	local completed = Actions.dispatch(action, scope, {
+		set = function(name, value)
+			self:set(name, value)
+		end,
+		reset = function(name)
+			self:reset(name)
+		end,
+		run = function(name)
+			return self.tools:run(name)
+		end,
+		resolve = function(value)
+			return evaluator(self).deferred(value)
+		end,
+		formState = function(form)
+			return self.store:formState(form)
+		end,
+		active = function()
+			return self.generation == generation
+		end,
+		emit = self.options.onEvent or function() end,
+	})
+	return completed, nil
+end
+
+return Runtime

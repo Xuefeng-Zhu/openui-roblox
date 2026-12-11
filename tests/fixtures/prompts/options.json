@@ -1,0 +1,33 @@
+{
+  "plain": {},
+  "tools": {
+    "tools": [
+      {
+        "name": "list_inventory",
+        "description": "Read the current inventory from Godot.\nReturns the matching slots.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "slots": {"type": "integer"},
+            "region": {"type": "string", "enum": ["north", "south"]}
+          },
+          "required": ["region"]
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "slots": {"type": "array", "items": {"type": "string"}},
+            "available": {"type": "boolean", "default": true},
+            "count": {"type": "number"},
+            "zone": {"type": "string", "enum": ["north", "south"]}
+          }
+        }
+      },
+      "reserve_item"
+    ],
+    "toolExamples": ["Example — query inventory."],
+    "additionalRules": ["Use short labels."]
+  },
+  "edit": {"editMode": true},
+  "inline": {"inlineMode": true, "preamble": "Keep chat concise.", "examples": []}
+}

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const { generateSystemPrompt } = await import(pathToFileURL(resolve(process.argv[2])).href);
-const library = JSON.parse(readFileSync(new URL("../../../addons/openui/library/openui-library.json", import.meta.url)));
+const library = JSON.parse(readFileSync(new URL("../../../src/library/openui-library.json", import.meta.url)));
 const options = JSON.parse(readFileSync(new URL("options.json", import.meta.url)));
 for (const [name, settings] of Object.entries(options)) {
   // The bundled export carries signature tables alongside the LibrarySpec.
@@ -21,5 +21,12 @@ for (const [name, settings] of Object.entries(options)) {
     library: spec,
     promptOptions: { ...promptOptions, ...settings },
   });
-  writeFileSync(new URL(name + ".txt", import.meta.url), prompt);
+  const snapshot = new URL(name + ".txt", import.meta.url);
+  if (process.argv.includes("--check")) {
+    if (readFileSync(snapshot, "utf8") !== prompt) {
+      throw new Error(name + ".txt differs from lang-core output");
+    }
+  } else {
+    writeFileSync(snapshot, prompt);
+  }
 }

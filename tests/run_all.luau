@@ -6,6 +6,7 @@ local suites = {
 	require("./run_conformance"),
 	require("./run_interactions"),
 	require("./run_language_tests"),
+	require("./run_prompt_tests"),
 }
 local failed = false
 for _, run in suites do

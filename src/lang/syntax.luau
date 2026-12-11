@@ -9,7 +9,13 @@ type Node = Model.Node
 type Statement = Model.Statement
 type Position = Model.Position
 
-export type Segment = { statement: Statement?, next: Cursor?, incomplete: boolean, limited: Position? }
+export type Segment = {
+	statement: Statement?,
+	next: Cursor?,
+	incomplete: boolean,
+	limited: Position?,
+	growingState: string?,
+}
 
 local Syntax = {}
 local closing: { [string]: string } = { ["("] = ")", ["["] = "]", ["{"] = "}" }
@@ -281,13 +287,31 @@ function Syntax.segment(
 		openString = openString or token.open == true
 	end
 	local incomplete = openString or #brackets > 0
-	local last = if #tokens > 0 then tokens[#tokens].last else from.offset
+	local tail = tokens[#tokens]
+	local last = if tail then tail.last else from.offset
+	local growingState: string? = nil
+	if not final and tail and tail.kind == "state" and last == #source then
+		growingState = tail.value
+		for index = 1, #tokens - 1 do
+			local token = tokens[index]
+			if token.kind == "state" and token.value == growingState then
+				growingState = nil
+				break
+			end
+		end
+	end
 	local pos = { offset = cursor.offset, line = cursor.line, column = cursor.column }
 	for index = #brackets, 1, -1 do
 		table.insert(tokens, { kind = brackets[index], pos = pos, value = nil, last = last })
 	end
 	local statement, limited = parse(tokens, source, unprefixed)
-	return { statement = statement, next = nextCursor, incomplete = incomplete, limited = limited }
+	return {
+		statement = statement,
+		next = nextCursor,
+		incomplete = incomplete,
+		limited = limited,
+		growingState = growingState,
+	}
 end
 
 return Syntax

@@ -59,6 +59,79 @@ submit = Button("Submit")
 			end,
 		},
 		{
+			name = "stream chunk boundaries never add growing names to page state",
+			check = function()
+				local program = [[root = Stack([heading,b])
+heading = TextContent("x=" + $days)
+$days = "7"
+b = Button("Go")]]
+				local function replay(chunks: { string })
+					local env, events = Mock.new(), {}
+					local view = OpenUI.mount(env.Instance.new("Frame"), {
+						env = env,
+						onAction = function(event)
+							table.insert(events, event)
+						end,
+					})
+					for _, chunk in chunks do
+						view:push(chunk)
+						env.tick()
+						for name in view:getState().state do
+							assert(name == "$days", name)
+						end
+					end
+					view:finish()
+					Mock.click(view:instanceFor("b"))
+					Support.equal(events[1].formState, OpenUI.object({ ["$days"] = "7" }), "Go page state")
+					view:destroy()
+				end
+				local bytes = {}
+				for index = 1, #program do
+					bytes[index] = program:sub(index, index)
+				end
+				replay(bytes)
+				for split = 0, #program do
+					replay({ program:sub(1, split), program:sub(split + 1) })
+				end
+			end,
+		},
+		{
+			name = "a late program fence drops outside defaults and keeps user input",
+			check = function()
+				local env, events = Mock.new(), {}
+				local view = OpenUI.mount(env.Instance.new("Frame"), {
+					env = env,
+					onAction = function(event)
+						table.insert(events, event)
+					end,
+				})
+				view:push([[
+root = Stack([draft, Button("Outside")])
+$visible = "stray"
+$draft = "initial"
+draft = Input("draft", "", "text", null, $draft)
+]])
+				env.tick()
+				assert(view:getState().state["$visible"] == "stray")
+				Mock.typeText(view:instanceFor("draft"), "typed")
+				view:push([[
+```openui
+root = Stack([draft, go])
+$draft = "inside"
+draft = Input("draft", "", "text", null, $draft)
+go = Button("Go")
+```
+]])
+				env.tick()
+				assert(view:getState().state["$visible"] == nil)
+				view:finish()
+				assert(view:instanceFor("draft").Text == "typed")
+				Mock.click(view:instanceFor("go"))
+				assert(events[1].formState["$visible"] == nil and events[1].formState["$draft"] == "typed")
+				view:destroy()
+			end,
+		},
+		{
 			name = "required checkbox and switch groups reject empty selections on submit",
 			check = function()
 				for _, group in

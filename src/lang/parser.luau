@@ -111,7 +111,8 @@ local function build(
 	hasText: boolean,
 	incomplete: boolean,
 	final: boolean,
-	limited: Model.Position?
+	limited: Model.Position?,
+	pending: Syntax.Segment?
 ): Program
 	local entry = chooseEntry(raw, order, self.library.root)
 	local refs: { [string]: { string } } = {}
@@ -131,7 +132,10 @@ local function build(
 		refs[name], byName[name], compiled[name] = item.references, item.statement, item
 		table.insert(statements, item.statement)
 		for _, ref in item.references do
-			if ref:sub(1, 1) == "$" then
+			if
+				ref:sub(1, 1) == "$"
+				and not (pending and pending.statement == source and pending.growingState == ref)
+			then
 				stateNames[ref] = true
 			end
 		end
@@ -265,7 +269,7 @@ local function advance(self: Parser, final: boolean): Program
 	local incomplete = if pending then pending.incomplete else false
 	-- A malformed closing bracket is ignored, and comments alone are empty source.
 	local hasText = #order > 0 or (final and Lexer.lookahead(prepared, 1) ~= "")
-	return build(self, raw, order, hasText, incomplete, final, limited)
+	return build(self, raw, order, hasText, incomplete, final, limited, pending)
 end
 
 local function protectedAdvance(self: Parser, final: boolean): Program

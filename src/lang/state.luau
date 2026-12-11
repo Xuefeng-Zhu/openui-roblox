@@ -18,6 +18,7 @@ export type Field = {
 type Data = {
 	values: Object,
 	defaults: Object,
+	provisional: { [string]: boolean },
 	touched: { [string]: boolean },
 	formValues: { [string]: Object },
 	fields: { [Field]: boolean },
@@ -40,24 +41,48 @@ function State.new(values: Object?, forms: { [string]: Object }?): State
 	return setmetatable({
 		values = initial,
 		defaults = Model.object(),
+		provisional = {},
 		touched = touched,
 		formValues = formValues,
 		fields = {},
 	}, State)
 end
 
-function State.applyDefaults(self: State, defaults: Object)
+local function removeProvisional(self: State, name: string)
+	self.defaults[name], self.provisional[name] = nil, nil
+	if not self.touched[name] then
+		self.values[name] = nil
+	end
+end
+
+function State.discardProvisional(self: State)
+	for name in self.provisional do
+		removeProvisional(self, name)
+	end
+end
+
+function State.applyDefaults(self: State, defaults: Object, streaming: boolean?)
 	for name, value in defaults do
+		if streaming and self.defaults[name] == nil then
+			self.provisional[name] = true
+		end
 		self.defaults[name] = value
 		if not self.touched[name] then
 			self.values[name] = value
 		end
 	end
-	-- A declaration can disappear after an edit while its store key persists.
 	for name in self.defaults do
 		if defaults[name] == nil then
-			self.defaults[name] = Model.null
+			if self.provisional[name] then
+				removeProvisional(self, name)
+			else
+				-- A settled store key persists when an edit removes its declaration.
+				self.defaults[name] = Model.null
+			end
 		end
+	end
+	if not streaming then
+		table.clear(self.provisional)
 	end
 end
 

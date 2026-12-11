@@ -116,6 +116,7 @@ end
 function Runtime.begin(self: Runtime)
 	self.tools:pause()
 	self.parser:begin()
+	self.store:discardProvisional()
 	self.source = ""
 	self.finished = false
 	self.generation += 1
@@ -129,7 +130,7 @@ function Runtime.push(self: Runtime, chunk: string): Result
 	end
 	self.source ..= chunk
 	self.program = self.parser:pushProgram(chunk)
-	self.store:applyDefaults(self.program.defaults)
+	self.store:applyDefaults(self.program.defaults, true)
 	return publish(self)
 end
 
@@ -193,7 +194,7 @@ end
 
 function Runtime.restore(self: Runtime, values: Object, forms: { [string]: Object }?)
 	local restored = State.new(values, forms)
-	restored:applyDefaults(self.program.defaults)
+	restored:applyDefaults(self.program.defaults, not self.finished)
 	restored.fields = self.store.fields
 	self.store = restored
 	stateChanged(self)

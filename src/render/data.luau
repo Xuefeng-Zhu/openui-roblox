@@ -186,7 +186,8 @@ local function cartesian(ctx: Context): any
 						math.abs(y - base),
 						tint
 					)
-					area.BackgroundTransparency = 0.64
+					area.BackgroundTransparency = 0.78
+					area.ZIndex = 2
 				end
 				if px and py and not scatter then
 					segment("Line_" .. key, px, py, x, y, tint)
@@ -199,6 +200,7 @@ local function cartesian(ctx: Context): any
 					5 / height,
 					tint
 				)
+				pointFrame.ZIndex = 4
 				UI.round(ctx, "Point_" .. key, pointFrame, 4)
 				firstX, firstY = firstX or x, firstY or y
 				px, py = x, y

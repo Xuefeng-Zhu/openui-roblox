@@ -121,7 +121,7 @@ return Json.decode([[
       "description": "Form container with fields and explicit action buttons"
     },
     "FormControl": {
-      "signature": "FormControl(label: string, input: Input | TextArea | Select | DatePicker | Slider | CheckBoxGroup | RadioGroup | Chips | OptionCards, hint?: string)",
+      "signature": "FormControl(label: string, input: Input | TextArea | Select | DatePicker | Slider | CheckBoxGroup | RadioGroup | Chips | OptionCards | SwitchGroup, hint?: string)",
       "description": "Field with label, input component, and optional hint text"
     },
     "Label": {
@@ -169,7 +169,7 @@ return Json.decode([[
       "description": ""
     },
     "SwitchGroup": {
-      "signature": "SwitchGroup(name: string, items: SwitchItem[], variant?: \"clear\" | \"card\" | \"sunk\", value?: $binding<Record<string, boolean>>)",
+      "signature": "SwitchGroup(name: string, items: SwitchItem[], variant?: \"clear\" | \"card\" | \"sunk\", value?: $binding<Record<string, boolean>>, rules?: {required?: boolean})",
       "description": "Group of switch toggles"
     },
     "SwitchItem": {
@@ -1863,6 +1863,9 @@ return Json.decode([[
               },
               {
                 "$ref": "#/$defs/OptionCards"
+              },
+              {
+                "$ref": "#/$defs/SwitchGroup"
               }
             ]
           },
@@ -4039,6 +4042,15 @@ return Json.decode([[
             "additionalProperties": {
               "type": "boolean"
             }
+          },
+          "rules": {
+            "type": "object",
+            "properties": {
+              "required": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": [

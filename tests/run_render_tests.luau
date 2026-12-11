@@ -7,6 +7,56 @@ local Support = require("./support")
 return function(): Support.Counts
 	return Support.run("Native renderer", {
 		{
+			name = "required checkbox and switch groups reject empty selections on submit",
+			check = function()
+				for _, group in
+					{
+						'CheckBoxGroup("choices", [CheckBoxItem("Airlock", "", "airlock")], {required: true})',
+						'SwitchGroup("choices", [SwitchItem("Airlock", "", "airlock")], null, null, {required: true})',
+					}
+				do
+					local env, events = Mock.new(), {}
+					local view = OpenUI.mount(env.Instance.new("Frame"), {
+						env = env,
+						onAction = function(event)
+							table.insert(events, event)
+						end,
+					})
+					view:setResponse([[
+root = Stack([Form("test", Buttons([save]), [FormControl("Choices", group)])])
+save = Button("Save")
+group = ]] .. group)
+					local option
+					for _, child in view:instanceFor("group"):GetDescendants() do
+						if child:GetAttribute("OpenUIOption") == "airlock" then
+							option = child
+							break
+						end
+					end
+					assert(option)
+					local function click(control: any)
+						Mock.click(control)
+						env.tick()
+					end
+					local save = assert(view:instanceFor("save"))
+					click(save)
+					assert(
+						view.root:FindFirstChild("ValidationError", true).Text
+							== "At least one option is required"
+					)
+					assert(#events == 0)
+					click(option)
+					click(save)
+					assert(#events == 1 and events[1].formState.test.choices.value.airlock == true)
+					assert(view.root:FindFirstChild("ValidationError", true) == nil)
+					click(option)
+					click(save)
+					assert(#events == 1 and view.root:FindFirstChild("ValidationError", true))
+					view:destroy()
+				end
+			end,
+		},
+		{
 			name = "serialized action source keeps state references, grouping and captured Each rows",
 			check = function()
 				local env, events = Mock.new(), {}

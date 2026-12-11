@@ -114,7 +114,7 @@
       "description": "Form container with fields and explicit action buttons"
     },
     "FormControl": {
-      "signature": "FormControl(label: string, input: Input | TextArea | Select | DatePicker | Slider | CheckBoxGroup | RadioGroup | Chips | OptionCards, hint?: string)",
+      "signature": "FormControl(label: string, input: Input | TextArea | Select | DatePicker | Slider | CheckBoxGroup | RadioGroup | Chips | OptionCards | SwitchGroup, hint?: string)",
       "description": "Field with label, input component, and optional hint text"
     },
     "Label": {
@@ -162,7 +162,7 @@
       "description": ""
     },
     "SwitchGroup": {
-      "signature": "SwitchGroup(name: string, items: SwitchItem[], variant?: \"clear\" | \"card\" | \"sunk\", value?: $binding<Record<string, boolean>>)",
+      "signature": "SwitchGroup(name: string, items: SwitchItem[], variant?: \"clear\" | \"card\" | \"sunk\", value?: $binding<Record<string, boolean>>, rules?: {required?: boolean})",
       "description": "Group of switch toggles"
     },
     "SwitchItem": {
@@ -1856,6 +1856,9 @@
               },
               {
                 "$ref": "#/$defs/OptionCards"
+              },
+              {
+                "$ref": "#/$defs/SwitchGroup"
               }
             ]
           },
@@ -4032,6 +4035,15 @@
             "additionalProperties": {
               "type": "boolean"
             }
+          },
+          "rules": {
+            "type": "object",
+            "properties": {
+              "required": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": [

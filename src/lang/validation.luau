@@ -49,6 +49,18 @@ function Validation.check(value: Model.Value, rules: Model.Object?): string?
 	if empty(value) then
 		return if rules.required == true then "This field is required" else nil
 	end
+	if rules.required == true and Model.isObject(value) then
+		local allUnchecked = true
+		for _, selected in value do
+			if selected ~= false then
+				allUnchecked = false
+				break
+			end
+		end
+		if allUnchecked then
+			return "At least one option is required"
+		end
+	end
 	local text = Values.string(value)
 	if rules.email == true and not validEmail(text) then
 		return "Enter a valid email address"

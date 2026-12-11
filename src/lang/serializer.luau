@@ -4,6 +4,7 @@ local Model = require("./model")
 local Values = require("./values")
 local Json = require("./json")
 local LibrarySpec = require("./library_spec")
+local Dependencies = require("./dependencies")
 
 type Value = Model.Value
 type Element = Model.Element
@@ -43,7 +44,19 @@ function Serializer.tree(result: Model.Result, library: Library, state: Object?)
 	local lines = {}
 	local named = {}
 	local used = { root = true }
+	local referenced = {}
 	local emit: (Value, boolean?) -> string
+	local function expression(source: Model.Deferred): string
+		return Serializer.expression(source.expression, library, function(name)
+			local captured = source.locals[name]
+			if captured ~= nil then
+				-- Captured data may be a negative number or the base of a member expression.
+				return "(" .. emit(captured) .. ")"
+			end
+			referenced[name] = true
+			return name
+		end)
+	end
 	local function element(node: Element): string
 		local signature = library.components[node.type]
 		if not signature then
@@ -87,6 +100,10 @@ function Serializer.tree(result: Model.Result, library: Library, state: Object?)
 		elseif Model.isAction(value) then
 			local steps = {}
 			for _, step in value.steps do
+				if step.source then
+					table.insert(steps, expression(step.source))
+					continue
+				end
 				local args = {}
 				for index, argument in step.args do
 					args[index] = if step.name == "Run"
@@ -96,7 +113,13 @@ function Serializer.tree(result: Model.Result, library: Library, state: Object?)
 						else emit(argument)
 				end
 				if step.deferred then
-					table.insert(args, emit(result.resolveDeferred(step.deferred)))
+					table.insert(args, expression(step.deferred))
+				elseif step.name == "Run" then
+					referenced[args[1]] = true
+				elseif step.name == "Reset" then
+					for _, name in args do
+						referenced[name] = true
+					end
 				end
 				table.insert(steps, "@" .. step.name .. "(" .. table.concat(args, ", ") .. ")")
 			end
@@ -123,6 +146,27 @@ function Serializer.tree(result: Model.Result, library: Library, state: Object?)
 	if state then
 		for _, name in Model.keys(state) do
 			table.insert(lines, name .. " = " .. emit(state[name]))
+			used[name] = true
+		end
+	end
+	local statements, added = {}, {}
+	for _, statement in result.statements do
+		statements[statement.id] = statement
+	end
+	local pending = Model.keys(referenced)
+	while #pending > 0 do
+		local name = table.remove(pending)
+		local statement = statements[name]
+		if statement and not used[name] then
+			used[name], added[name] = true, true
+			for _, dependency in Dependencies.references(statement.expression) do
+				table.insert(pending, dependency)
+			end
+		end
+	end
+	for _, statement in result.statements do
+		if added[statement.id] then
+			table.insert(lines, statement.source)
 		end
 	end
 	return table.concat(lines, "\n")
@@ -144,13 +188,14 @@ local precedence = {
 	["%"] = 6,
 }
 
-function Serializer.expression(node: Node, library: Library): string
+function Serializer.expression(node: Node, library: Library, reference: ((string) -> string)?): string
+	local shadowed: { [string]: number } = {}
 	local function emit(ast: Node, minimum: number): string
 		local value, binding = "null", 10
 		if ast.kind == "literal" then
 			value = if type(ast.value) == "number" then number(ast.value) else Json.encode(ast.value)
 		elseif ast.kind == "ref" then
-			value = ast.name
+			value = if reference and not shadowed[ast.name] then reference(ast.name) else ast.name
 		elseif ast.kind == "assign" then
 			value, binding = ast.name .. " = " .. emit(ast.value, 0), 0
 		elseif ast.kind == "unary" then
@@ -170,8 +215,22 @@ function Serializer.expression(node: Node, library: Library): string
 			end
 		elseif ast.kind == "array" or ast.kind == "call" then
 			local args = {}
+			local name = nil
+			if reference and ast.kind == "call" and ast.prefixed and ast.name == "Each" then
+				local variable = ast.args[2]
+				if variable and variable.kind == "literal" and type(variable.value) == "string" then
+					name = variable.value
+				end
+			end
 			for index, item in if ast.kind == "array" then ast.items else ast.args do
+				if name and index == 3 then
+					shadowed[name] = (shadowed[name] or 0) + 1
+				end
 				args[index] = emit(item, 0)
+				if name and index == 3 then
+					local count = shadowed[name]
+					shadowed[name] = if count == 1 then nil else count - 1
+				end
 			end
 			value = if ast.kind == "array"
 				then "[" .. table.concat(args, ", ") .. "]"

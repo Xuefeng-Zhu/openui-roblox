@@ -112,7 +112,8 @@ function Evaluator.new(options: Options)
 		end)
 	end
 
-	local function actionCall(name: string, args: { Node }, ctx: Context, depth: number): Value
+	local function actionCall(node: Node & { kind: "call" }, ctx: Context, depth: number): Value
+		local name, args = node.name, node.args
 		if not args[1] then
 			return Model.null
 		end
@@ -138,6 +139,7 @@ function Evaluator.new(options: Options)
 				end
 			end
 		else
+			step.source = { expression = node, locals = ctx.locals, statementId = ctx.id }
 			step.args[1] = Values.string(evaluate(args[1], ctx, depth))
 			if name == "ToAssistant" and args[2] then
 				local value = Values.normalize(evaluate(args[2], ctx, depth))
@@ -192,7 +194,7 @@ function Evaluator.new(options: Options)
 			end
 			return Model.action(plan)
 		elseif LibrarySpec.actions[name] then
-			return actionCall(name, args, ctx, depth)
+			return actionCall(node, ctx, depth)
 		end
 		local isAction = library.actions[name] ~= nil
 		local sig = library.actions[name] or library.functions[name]
@@ -220,7 +222,14 @@ function Evaluator.new(options: Options)
 			positional[index] = Values.normalize(checked.value)
 		end
 		if isAction then
-			return Model.action({ { name = name, args = positional, params = params } })
+			return Model.action({
+				{
+					name = name,
+					args = positional,
+					params = params,
+					source = { expression = node, locals = ctx.locals, statementId = ctx.id },
+				},
+			})
 		end
 		local implementation = functions[name]
 		if not implementation then

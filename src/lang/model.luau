@@ -41,7 +41,13 @@ export type Diagnostic = {
 }
 
 export type Deferred = { expression: Node, statementId: string, locals: Object }
-export type ActionStep = { name: string, args: { Value }, params: Object?, deferred: Deferred? }
+export type ActionStep = {
+	name: string,
+	args: { Value },
+	params: Object?,
+	deferred: Deferred?,
+	source: Deferred?,
+}
 export type Action = { steps: { ActionStep } }
 export type Element = { type: string, props: Object, id: string, named: boolean }
 export type Binding = { name: string }

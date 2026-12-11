@@ -7,6 +7,52 @@ local Support = require("./support")
 return function(): Support.Counts
 	return Support.run("Native renderer", {
 		{
+			name = "serialized action source keeps state references, grouping and captured Each rows",
+			check = function()
+				local env, events = Mock.new(), {}
+				local library = OpenUI.getLibrary()
+				local source = [[
+root = Stack([increment, reset, @Each(rows, "row", Button(row.name, @Set($n, $n + (row.delta - offset))))])
+$n = 0
+offset = half * 2
+half = 1
+increment = Button("Increment", Action([@Set($n, $n + (3 - offset)), @ToAssistant("Count: " + $n)]))
+reset = Button("Reset", @Reset($n))
+rows = [{ name: "First", delta: 5 }, { name: "Second", delta: 9 }]
+]]
+				local parsed = OpenUI.Parser.new(library):parse(source)
+				local serialized = OpenUI.Serializer.tree(parsed, library, parsed.state)
+				assert(serialized:find("$n + (3 - offset)", 1, true), serialized)
+				assert(serialized:find("@Reset($n)", 1, true), serialized)
+				local view = OpenUI.mount(env.Instance.new("Frame"), {
+					env = env,
+					onAction = function(event)
+						table.insert(events, event)
+					end,
+				})
+				view:setResponse(serialized)
+				assert(#view._runtime.frame.errors == 0, serialized)
+				local function click(id: string)
+					Mock.click(assert(view:instanceFor(id)))
+					env.tick()
+					return view:getState().state["$n"]
+				end
+				assert(click("increment") == 1)
+				assert(click("increment") == 2)
+				assert(events[2].humanFriendlyMessage == "Count: 1")
+				assert(click("reset") == 0)
+				local buttons = {}
+				for _, item in view:instanceFor("root"):GetChildren() do
+					if item:IsA("TextButton") then
+						buttons[item.Text] = item.Name
+					end
+				end
+				assert(click(assert(buttons.First)) == 3)
+				assert(click(assert(buttons.Second)) == 10)
+				view:destroy()
+			end,
+		},
+		{
 			name = "rejected custom actions are empty plans and plain buttons still send their labels",
 			check = function()
 				local env, events = Mock.new(), {}

@@ -2,6 +2,28 @@
 
 Render OpenUI Lang 1.0 as native Roblox GUI Instances. The package includes a pure Luau parser and runtime, an 84-component library, and a native view that accepts streamed responses. Rojo maps `src` to the OpenUI ModuleScript.
 
+## Prerequisites
+
+Install Roblox Studio on Windows or macOS to play the demo. Use the tested CLI versions, Lune 0.11.2 and Rojo 7.7.1. Install the release binaries on your PATH or install those versions with Rokit. [Roblox Studio setup](https://create.roblox.com/docs/studio/setup) · [Lune 0.11.2](https://github.com/lune-org/lune/releases/tag/v0.11.2) · [Rojo 7.7.1](https://github.com/rojo-rbx/rojo/releases/tag/v7.7.1) · [Rokit](https://github.com/rojo-rbx/rokit)
+
+## Play the offline Studio demo
+
+From the repository root, build the place.
+
+```sh
+rojo build demo.project.json -o OpenUIDemo.rbxl
+```
+
+Open `OpenUIDemo.rbxl` in Roblox Studio, press **Play**, and select **Dashboard**. With no server secret, the panel shows **OFFLINE REPLAY** and plays a recorded Nebius answer. Try **Crew form** to submit an offline edit, or **Supply shop** to read and update per-player inventory through server tools. Keys **1**, **2**, and **3** also select the examples.
+
+## Install the module in your place
+
+```sh
+rojo build -o OpenUI.rbxm
+```
+
+In Studio, right-click **ReplicatedStorage** in Explorer, choose **Insert from File**, and select `OpenUI.rbxm`. The imported OpenUI ModuleScript is available as `game.ReplicatedStorage.OpenUI`.
+
 ## Status
 
 Built for the Burn The Chat buildathon (Renderer track). Development continues; this section says what exists today.
@@ -66,19 +88,12 @@ Call `OpenUI.register(name, schema, factory)` before mounting. A factory receive
 
 ```sh
 lune run tests/run_all
-rojo build -o build/OpenUI.rbxm
 lune run tools/preview
 ```
 
 The preview tool writes self-contained HTML under `out/preview`. The screenshots show the mock layout in headless Chromium. [Dashboard](docs/screenshots/dashboard.png) · [Form validation](docs/screenshots/validation.png) · [Query retry](docs/screenshots/query-retry.png) · [Light theme](docs/screenshots/light-theme.png)
 
-## Studio chat demo
-
-```sh
-rojo build demo.project.json -o build/OpenUIDemo.rbxl
-```
-
-Open the place in Roblox Studio and press **Play**. Choose **Dashboard**, **Crew form**, or **Supply shop**. The buttons also work with keys **1**, **2**, and **3**. With no server secret, the panel shows **OFFLINE REPLAY** and plays the recorded Nebius answers. The supply shop still reads and updates per-player inventory through server tools. Its title follow-up and the crew form submit exercise sample offline edits.
+## Live Studio chat demo
 
 To turn on live chat, enable **Allow HTTP Requests** under **File → Experience Settings → Security**, and set the server secret `OPENUI_API_KEY` for your provider's domain. Use a Studio local secret for local play or the experience Secrets Store for a hosted experience. The server script defaults to Nebius and `Qwen/Qwen3-30B-A3B-Instruct-2507`. Set its string attributes `BaseURL` and `Model` to choose another OpenAI-compatible provider. [Roblox HTTP setup](https://create.roblox.com/docs/cloud-services/http-service) · [Roblox Secrets Store](https://create.roblox.com/docs/cloud-services/secrets)
 

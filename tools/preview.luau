@@ -251,7 +251,7 @@ root = Stack([header, panel], null, "l")
 header = CardHeader("Cargo inventory", "Orbital relay 07  /  Storage manifest")
 $zone = "primary"
 stock = Query("inventory", { zone: $zone })
-panel = Card([TextContent("Storage bays", "large-heavy"), TextContent(stock.summary), TextContent("The last known manifest stays available during a refresh.", "small")])
+panel = Card([TextContent("Storage bays", "large-heavy"), TextContent(stock.summary ? stock.summary : "Loading inventory…"), TextContent("The last known manifest stays available during a refresh.", "small")])
 ]]
 
 local function saveHTML(name: string, root: any, background: any, height: number)

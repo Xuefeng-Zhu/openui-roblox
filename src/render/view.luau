@@ -1,5 +1,7 @@
 --!strict
 
+local Registry = require("./registry")
+local Status = require("./status")
 local DataWidgets = require("./data")
 local Content = require("./content")
 local Actions = require("../lang/actions")
@@ -38,6 +40,8 @@ type Data = {
 	_runtime: Runtime.Runtime,
 	_options: Options,
 	_entry: any,
+	_statusEntry: any,
+	_factories: { [string]: Registry.Factory },
 	_instances: { [string]: any },
 	_focus: { any },
 	_snapshot: Snapshot,
@@ -78,6 +82,16 @@ local function flushChunks(self: View)
 	end
 end
 
+local function visible(control: any, boundary: any): boolean
+	while control and control ~= boundary do
+		if control.Visible == false then
+			return false
+		end
+		control = control.Parent
+	end
+	return control == boundary
+end
+
 local function render(self: View)
 	if self._disposed then
 		return
@@ -86,9 +100,23 @@ local function render(self: View)
 	table.clear(self._submitters)
 	local driver: Tree.Driver = {
 		env = self.env,
+		report = function(diagnostic)
+			self.errors:Fire({ diagnostic })
+		end,
 		theme = self.theme,
 		draw = function(name)
-			return Forms.mapping[name]
+			if name == "_ToolStatuses" then
+				return Status.list
+			end
+			if name == "_ToolStatus" then
+				return function(ctx)
+					return Status.item(ctx, function(id)
+						self._runtime:retry(id)
+					end)
+				end
+			end
+			return self._factories[name]
+				or Forms.mapping[name]
 				or Content[name]
 				or DataWidgets[name]
 				or Widgets.mapping[name]
@@ -127,7 +155,7 @@ local function render(self: View)
 		end,
 		submitForm = function(scope)
 			local submitter = self._submitters[scope or ""]
-			if submitter and submitter.instance.Visible then
+			if submitter and visible(submitter.instance, self.root) then
 				submitter.callback()
 			end
 		end,
@@ -136,12 +164,34 @@ local function render(self: View)
 		end,
 	}
 	self._entry, self._instances, self._focus = Tree.reconcile(driver, self._entry, frame.root, self.content)
-	for index, control in self._focus do
-		local previous, following = self._focus[index - 1], self._focus[index + 1]
-		control.NextSelectionUp = previous
-		control.NextSelectionLeft = previous
-		control.NextSelectionDown = following
-		control.NextSelectionRight = following
+	local statusEntry, statusInstances, statusFocus =
+		Tree.reconcile(driver, self._statusEntry, Status.collect(self._runtime), self.content, 0)
+	self._statusEntry = statusEntry
+	for id, instance in statusInstances do
+		self._instances[id] = instance
+	end
+	local focus = {}
+	for _, controls in { statusFocus, self._focus } do
+		for _, control in controls do
+			if visible(control, self.root) then
+				table.insert(focus, control)
+			end
+		end
+	end
+	for index, control in focus do
+		local previous, following = focus[index - 1], focus[index + 1]
+		if control.NextSelectionUp ~= previous then
+			control.NextSelectionUp = previous
+		end
+		if control.NextSelectionLeft ~= previous then
+			control.NextSelectionLeft = previous
+		end
+		if control.NextSelectionDown ~= following then
+			control.NextSelectionDown = following
+		end
+		if control.NextSelectionRight ~= following then
+			control.NextSelectionRight = following
+		end
 	end
 	local pending = self._options.placeholders == true
 		and not self._runtime.finished
@@ -216,7 +266,7 @@ function View.mount(parent: any, options: Options?): View
 	padding.PaddingLeft, padding.PaddingRight, padding.PaddingTop, padding.PaddingBottom =
 		inset, inset, inset, inset
 	padding.Parent = content
-	local library = settings.library or LibrarySpec.default()
+	local library = Registry.get(settings.library)
 	local self: View = setmetatable({
 		root = root,
 		content = content,
@@ -229,6 +279,8 @@ function View.mount(parent: any, options: Options?): View
 		_runtime = nil :: any,
 		_options = settings,
 		_entry = nil,
+		_statusEntry = nil,
+		_factories = Registry.factories(),
 		_instances = {},
 		_focus = {},
 		_snapshot = { state = Model.object(), forms = {} },
@@ -264,7 +316,7 @@ function View.mount(parent: any, options: Options?): View
 	})
 	root.Parent = parent
 	root.Destroying:Connect(function()
-		self:destroy()
+		self:destroy(true)
 	end)
 	return self
 end
@@ -328,7 +380,7 @@ function View.reset(self: View)
 	self:setState({ state = Model.object(), forms = {} })
 end
 
-function View.destroy(self: View)
+function View.destroy(self: View, rootDestroying: boolean?)
 	if self._disposed then
 		return
 	end
@@ -340,12 +392,19 @@ function View.destroy(self: View)
 		Tree.dispose(self._entry)
 		self._entry = nil
 	end
+	if self._statusEntry then
+		Tree.dispose(self._statusEntry)
+		self._statusEntry = nil
+	end
 	table.clear(self._instances)
 	table.clear(self._focus)
+	table.clear(self._submitters)
 	self.action:Destroy()
 	self.stateChanged:Destroy()
 	self.errors:Destroy()
-	self.root:Destroy()
+	if not rootDestroying then
+		self.root:Destroy()
+	end
 end
 
 return View

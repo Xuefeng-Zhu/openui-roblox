@@ -27,6 +27,7 @@ export type Runtime = Runtime.Runtime
 export type RuntimeOptions = Runtime.Options
 export type Scheduler = Tools.Scheduler
 export type Tool = Tools.Tool
+export type ComponentContext = Render.ComponentContext
 export type View = Render.View
 export type ViewOptions = Render.Options
 
@@ -40,6 +41,8 @@ return table.freeze({
 	Source = Source,
 	Validation = Validation,
 	mount = Render.mount,
+	register = Render.register,
+	getLibrary = Render.getLibrary,
 	null = Model.null,
 	object = Model.object,
 })

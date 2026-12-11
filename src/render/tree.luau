@@ -49,6 +49,7 @@ export type Driver = {
 	env: Environment.Environment,
 	theme: any,
 	draw: (string) -> Draw,
+	report: (Model.Diagnostic) -> (),
 	registerField: (State.Field) -> () -> (),
 	readField: (State.Field) -> any,
 	writeField: (State.Field, any) -> (),
@@ -254,13 +255,44 @@ local function update(
 		end,
 		invalidate = driver.invalidate,
 	}
-	local root = driver.draw(element.type)(ctx)
-	assert(root and root:IsA("GuiObject"), "Component " .. element.type .. " must return a GuiObject")
+	local ok, root = pcall(driver.draw(element.type), ctx)
+	if
+		not ok
+		or not root
+		or typeof(root) ~= "Instance" and type(root) ~= "table"
+		or type(root.IsA) ~= "function"
+		or not root:IsA("GuiObject")
+	then
+		driver.report({
+			source = "runtime",
+			code = "render-error",
+			statementId = element.id,
+			component = element.type,
+			message = if ok then "Component must return a GuiObject" else tostring(root),
+		})
+		root = node.root
+		for _, child in node.children do
+			if child.exposed then
+				pass.instances[child.element.id] = child.exposed
+			end
+		end
+		if root then
+			pass.instances[element.id] = node.exposed or root
+		else
+			dispose(node)
+			table.clear(node.parts)
+			table.clear(node.children)
+			table.clear(node.listeners)
+			table.clear(node.bindings)
+		end
+		return node
+	end
 	if node.root and node.root ~= root then
 		node.root:Destroy()
 	end
 	node.root = root
 	local first = exposed or root
+	node.exposed = first
 	first.Name = element.id
 	first:SetAttribute("OpenUIComponent", element.type)
 	if placement.flex then
@@ -305,7 +337,8 @@ function Tree.reconcile(
 	driver: Driver,
 	entry: Entry?,
 	root: Model.Element?,
-	parent: InstanceLike
+	parent: InstanceLike,
+	order: number?
 ): (Entry?, { [string]: InstanceLike }, { InstanceLike })
 	local pass: Pass = { driver = driver, instances = {}, focus = {}, remaining = 10000 }
 	if entry and (not root or entry.element.id ~= root.id or entry.element.type ~= root.type) then
@@ -313,7 +346,7 @@ function Tree.reconcile(
 		entry = nil
 	end
 	if root then
-		entry = update(pass, entry, root, parent, 10, {}, 0)
+		entry = update(pass, entry, root, parent, order or 10, {}, 0)
 	end
 	return entry, pass.instances, pass.focus
 end

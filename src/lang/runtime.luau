@@ -202,6 +202,12 @@ function Runtime.snapshot(self: Runtime): { state: Object, forms: { [string]: Ob
 	return self.store:snapshot()
 end
 
+function Runtime.retry(self: Runtime, name: string)
+	if self.finished then
+		self.tools:refresh(name)
+	end
+end
+
 function Runtime.toolStatus(self: Runtime, name: string): Object?
 	return self.tools:status(name)
 end

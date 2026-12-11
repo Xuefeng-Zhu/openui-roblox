@@ -236,6 +236,9 @@ end
 local privateKeys = { __openui_loading = true, __openui_refetching = true, __openui_errors = true }
 
 local function property(value: Value, field: string): Value
+	if privateKeys[field] then
+		return null
+	end
 	if Model.isArray(value) then
 		if field == "length" then
 			return #value
@@ -277,8 +280,10 @@ function Values.access(value: Value, key: Value, member: boolean): Value
 end
 
 local function fieldValue(value: Value, field: string): Value
-	for part in field:gmatch("[^.]+") do
-		value = Values.access(value, part, true)
+	if field ~= "" then
+		for part in (field .. "."):gmatch("(.-)%.") do
+			value = property(value, part)
+		end
 	end
 	return value
 end
@@ -333,6 +338,64 @@ local function collationKey(value: string): (string, string, string)
 		table.insert(casing, if lower == character then "0" else "1")
 	end
 	return table.concat(letters), table.concat(marks), table.concat(casing)
+end
+
+-- Mixing numeric and text comparisons can produce a non-transitive order.
+-- Match V8's initial run and binary insertion for short lists, as the Swift
+-- and Kotlin ports do. Stable merges handle longer lists without relying on
+-- the stricter comparator contract of table.sort.
+local function stableSort<T>(items: { T }, less: (T, T) -> boolean): { T }
+	local count = #items
+	if count < 2 then
+		return items
+	elseif count < 64 then
+		local descending = less(items[2], items[1])
+		local run = 2
+		while run < count and less(items[run + 1], items[run]) == descending do
+			run += 1
+		end
+		if descending then
+			for index = 1, math.floor(run / 2) do
+				local opposite = run + 1 - index
+				items[index], items[opposite] = items[opposite], items[index]
+			end
+		end
+		for index = run + 1, count do
+			local value = items[index]
+			local first, last = 1, index
+			while first < last do
+				local middle = math.floor((first + last) / 2)
+				if less(value, items[middle]) then
+					last = middle
+				else
+					first = middle + 1
+				end
+			end
+			table.move(items, first, index - 1, first + 1)
+			items[first] = value
+		end
+		return items
+	end
+	local buffer: { T } = table.create(count)
+	local width = 1
+	while width < count do
+		for first = 1, count, 2 * width do
+			local left, right = first, math.min(first + width, count + 1)
+			local middle, after = right, math.min(right + width, count + 1)
+			for destination = first, after - 1 do
+				if right < after and (left == middle or less(items[right], items[left])) then
+					buffer[destination] = items[right]
+					right += 1
+				else
+					buffer[destination] = items[left]
+					left += 1
+				end
+			end
+		end
+		items, buffer = buffer, items
+		width *= 2
+	end
+	return items
 end
 
 function Values.builtin(name: string, args: { Value }): Value
@@ -398,14 +461,13 @@ function Values.builtin(name: string, args: { Value }): Value
 			local letters, marks, casing = collationKey(Values.string(key))
 			sorted[index] = {
 				value = value,
-				index = index,
 				numeric = if key ~= "" then Values.numeric(key) else nil,
 				letters = letters,
 				marks = marks,
 				casing = casing,
 			}
 		end
-		table.sort(sorted, function(a, b)
+		sorted = stableSort(sorted, function(a, b)
 			if a.numeric ~= nil and b.numeric ~= nil then
 				if a.numeric ~= b.numeric then
 					return if desc then a.numeric > b.numeric else a.numeric < b.numeric
@@ -419,7 +481,7 @@ function Values.builtin(name: string, args: { Value }): Value
 					return if desc then a.casing > b.casing else a.casing < b.casing
 				end
 			end
-			return a.index < b.index
+			return false
 		end)
 		local result = table.create(#sorted)
 		for index, item in sorted do

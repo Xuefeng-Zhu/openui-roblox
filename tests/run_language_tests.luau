@@ -145,6 +145,37 @@ return function(): Support.Counts
 			end,
 		},
 		{
+			name = "Sort follows numeric and collation ordering on mixed values",
+			check = function()
+				local source =
+					'root = Stack([Table([Col("sort", [@Sort([9, 10, "2,500"], ""), @Sort(["É", "e", "é", "E", "Z"], "")])])])'
+				local children = root(parser():parse(source)).props.children
+				local data = children[1].props.columns[1].props.data
+				Support.equal(data, { { 9, 10, "2,500" }, { "e", "E", "é", "É", "Z" } }, "Mixed sort")
+				local items = {}
+				for index = 80, 1, -1 do
+					table.insert(items, tostring(index))
+				end
+				local large = 'root = Stack([Table([Col("sort", @Sort(['
+					.. table.concat(items, ",")
+					.. '], ""))])])'
+				local sorted = root(parser():parse(large)).props.children[1].props.columns[1].props.data
+				for index, value in sorted do
+					assert(index == value)
+				end
+				assert(#sorted == 80)
+			end,
+		},
+		{
+			name = "Built-in field paths index arrays inside rows",
+			check = function()
+				local source =
+					'root = Stack([Table([Col("filter", @Filter([{data: [1]}, {data: [2]}], "data.0", "==", 2).data)])])'
+				local data = root(parser():parse(source)).props.children[1].props.columns[1].props.data
+				Support.equal(data, { { 2 } }, "Nested field path")
+			end,
+		},
+		{
 			name = "Merge respects multiline expressions, deletion and state declarations",
 			check = function()
 				local stream = parser()

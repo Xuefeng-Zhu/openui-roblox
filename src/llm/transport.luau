@@ -13,6 +13,7 @@ export type Options = {
 	mode: string,
 	baseURL: string,
 	authorization: any?,
+	webStreamType: any?,
 	wait: (number) -> (),
 	spawn: ((() -> ()) -> ())?,
 	pollInterval: number?,
@@ -25,6 +26,7 @@ local messages = {
 	rate_limit = "The model or relay is busy. Try again shortly.",
 	upstream_error = "The model or relay could not complete the request.",
 	network_error = "The server could not reach the model or relay.",
+	stream_unavailable = "Direct streaming is unavailable on this server.",
 	provider_error = "The model provider returned an error.",
 	invalid_stream = "The model returned an invalid stream event.",
 	invalid_relay = "The streaming relay sent an invalid response.",
@@ -32,6 +34,16 @@ local messages = {
 	output_limit = "The model reached its output limit. Try a shorter request.",
 	response_too_large = "The model response exceeded the byte limit.",
 }
+
+function Transport.webStreamType(http: any, enumItem: any?): any?
+	local ok, streamType = pcall(function()
+		if type(http.CreateWebStreamClient) == "function" then
+			return enumItem or Enum.WebStreamClientType.RawStream
+		end
+		return nil
+	end)
+	return if ok then streamType else nil
+end
 
 function Transport.failure(code: string): Failure
 	return { code = code, message = messages[code] or messages.upstream_error }
@@ -92,7 +104,7 @@ function Transport.stream(
 	body: string,
 	active: () -> boolean,
 	emit: (string) -> boolean
-): Failure?
+): (Failure?, boolean?)
 	local decoder = SSE.new()
 	local completed = false
 	local function consume(events: { SSE.Event }, paced: boolean): Failure?
@@ -109,6 +121,71 @@ function Transport.stream(
 		end
 		return nil
 	end
+	if options.mode == "direct" then
+		-- RawStream preserves SSE framing for the same decoder used by other transports.
+		local ok, client = pcall(function()
+			return options.http:CreateWebStreamClient(options.webStreamType, {
+				Url = Request.url(options.baseURL),
+				Method = "POST",
+				Headers = {
+					Accept = "text/event-stream",
+					["Content-Type"] = "application/json",
+					Authorization = options.authorization,
+				},
+				Body = body,
+			})
+		end)
+		if not ok or not client then
+			return Transport.failure("stream_unavailable"), true
+		end
+		local opened, closed, bytes = false, false, 0
+		local issue: Failure?
+		local connections = {
+			client.Opened:Connect(function(status)
+				if status >= 200 and status < 300 then
+					opened = true
+				else
+					issue = statusFailure(status)
+				end
+			end),
+			client.MessageReceived:Connect(function(chunk)
+				if issue or closed or completed or not active() then
+					return
+				end
+				opened = true
+				bytes += #chunk
+				issue = if bytes > options.maxBodyBytes
+					then Transport.failure("response_too_large")
+					else consume(decoder:push(chunk), false)
+			end),
+			client.Error:Connect(function(status, _message)
+				if not completed and not closed and not issue then
+					issue = if status >= 400
+						then statusFailure(status)
+						else Transport.failure("network_error")
+				end
+			end),
+			client.Closed:Connect(function()
+				closed = true
+			end),
+		}
+		while active() and not (closed or completed or issue) do
+			options.wait(0.025)
+		end
+		for _, connection in connections do
+			connection:Disconnect()
+		end
+		if not closed then
+			client:Close()
+		end
+		if not active() then
+			return nil
+		end
+		if not opened and (not issue or issue.code == "network_error" or issue.code == "upstream_error") then
+			return issue or Transport.failure("stream_unavailable"), true
+		end
+		return issue or consume(decoder:finish(), false)
+	end
 	if options.mode == "buffered" then
 		local response, failure =
 			request(options, "POST", Request.url(options.baseURL), body, "text/event-stream")
@@ -124,7 +201,8 @@ function Transport.stream(
 	local initial = packet(start)
 	local id = if initial then initial.id else nil
 	if type(id) ~= "string" or #id > 128 or not id:match("^[%w_-]+$") then
-		return failure or Transport.failure("invalid_relay")
+		return failure or Transport.failure("invalid_relay"),
+			failure == nil or failure.code == "network_error" or failure.code == "upstream_error"
 	end
 
 	local streamURL = endpoint .. "/" .. id

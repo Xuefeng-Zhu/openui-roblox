@@ -64,6 +64,7 @@ local modeNames = {
 	offline = "OFFLINE REPLAY",
 	buffered = "LIVE · BUFFERED PLAYBACK",
 	incremental = "LIVE · INCREMENTAL STREAMING",
+	direct = "LIVE · DIRECT STREAMING (AUTO)",
 }
 
 local function nextId(): string

@@ -13,7 +13,6 @@ Players.PlayerRemoving:Connect(removePlayer)
 
 local transport = script:GetAttribute("Transport")
 local relayURL = script:GetAttribute("RelayURL")
-local buffered = transport == "buffered"
 local hasRelay = type(relayURL) == "string" and relayURL ~= ""
 local function replay(text: string, current: string?): { string }?
 	local request = text:lower()
@@ -46,12 +45,19 @@ OpenUI.OpenUIServer.start({
 	remotes = remotes,
 	httpService = HttpService,
 	players = Players,
-	mode = if buffered then "buffered" elseif hasRelay then nil else "offline",
+	mode = if transport == "buffered"
+			or transport == "incremental"
+			or transport == "offline"
+		then transport
+		else nil,
 	relayURL = if hasRelay then relayURL else nil,
 	baseURL = script:GetAttribute("BaseURL") or "https://api.tokenfactory.nebius.com/v1",
 	model = script:GetAttribute("Model") or "Qwen/Qwen3-30B-A3B-Instruct-2507",
 	getApiKey = function()
-		return HttpService:GetSecret(if buffered then "OPENUI_API_KEY" else "OPENUI_RELAY_TOKEN")
+		return HttpService:GetSecret("OPENUI_API_KEY")
+	end,
+	getRelayToken = function()
+		return HttpService:GetSecret("OPENUI_RELAY_TOKEN")
 	end,
 	maxTokens = 1600,
 	tools = tools,

@@ -22,6 +22,7 @@ export type Tool = {
 export type Options = {
 	remotes: any,
 	httpService: any?,
+	webStreamType: any?,
 	players: any?,
 	scheduler: any?,
 	clock: (() -> number)?,
@@ -31,6 +32,7 @@ export type Options = {
 	model: string?,
 	library: any?,
 	getApiKey: (() -> any)?,
+	getRelayToken: (() -> any)?,
 	allowUnauthenticated: boolean?,
 	replay: ((string, string?, any) -> { string }?)?,
 	tools: { [string]: Tool }?,
@@ -62,7 +64,8 @@ type PlayerState = {
 type Data = {
 	remotes: any,
 	mode: string,
-	transport: Transport.Options,
+	transports: { Transport.Options },
+	interval: number,
 	request: Request.Options,
 	settings: Options,
 	scheduler: any,
@@ -234,13 +237,21 @@ local function runChat(self: Server, player: any, state: PlayerState, id: string
 					if not emit(chunk) then
 						break
 					end
-					if self.transport.interval > 0 then
-						self.scheduler.wait(self.transport.interval)
+					if self.interval > 0 then
+						self.scheduler.wait(self.interval)
 					end
 				end
 				return nil
 			end
-			return Transport.stream(self.transport, body :: string, active, emit)
+			local issue
+			for _, transport in self.transports do
+				local retryable
+				issue, retryable = Transport.stream(transport, body :: string, active, emit)
+				if not retryable or not active() then
+					break
+				end
+			end
+			return issue
 		end)
 		state.workers -= 1
 		self.workers -= 1
@@ -365,26 +376,70 @@ local function removePlayer(self: Server, player: any)
 	end
 end
 
+local function bearer(getKey: (() -> any)?): any?
+	if not getKey then
+		return nil
+	end
+	local ok, value = pcall(function()
+		local key = getKey()
+		if type(key) == "string" then
+			return if key ~= "" then "Bearer " .. key else nil
+		end
+		return if key then key:AddPrefix("Bearer ") else nil
+	end)
+	return if ok then value else nil
+end
+
 function Server.start(settings: Options): Server
-	local mode = settings.mode or (if settings.relayURL then "incremental" else "buffered")
-	local url = if mode == "incremental" then settings.relayURL or settings.baseURL else settings.baseURL
-	local authorization
-	if mode ~= "offline" and settings.getApiKey then
-		local ok, key = pcall(settings.getApiKey)
-		if ok and key ~= nil then
-			if type(key) == "string" then
-				authorization = if key ~= "" then "Bearer " .. key else nil
-			else
-				authorization = key:AddPrefix("Bearer ")
+	local scheduler = settings.scheduler or task
+	local interval = settings.interval or 0.025
+	local transports: { Transport.Options } = {}
+	if settings.mode ~= "offline" then
+		local relayOnly = settings.mode == "incremental" or not settings.baseURL
+		local providerAuth = if not relayOnly then bearer(settings.getApiKey) else nil
+		local relayURL = settings.relayURL
+			or (if settings.mode == "incremental" then settings.baseURL else nil)
+		local relayAuth = if relayURL and settings.mode ~= "buffered"
+			then bearer(settings.getRelayToken or (if relayOnly then settings.getApiKey else nil))
+			else nil
+		local http = settings.httpService
+		local function add(mode: string, url: string?, auth: any?, streamType: any?)
+			if url and (auth or settings.allowUnauthenticated) then
+				http = http or game:GetService("HttpService")
+				table.insert(transports, {
+					http = http,
+					mode = mode,
+					baseURL = url,
+					authorization = auth,
+					webStreamType = streamType,
+					wait = scheduler.wait,
+					spawn = scheduler.spawn,
+					pollInterval = settings.pollInterval,
+					interval = interval,
+					maxBodyBytes = settings.maxBodyBytes or 2 * 1024 * 1024,
+				})
 			end
 		end
+		if not settings.mode and settings.baseURL and (providerAuth or settings.allowUnauthenticated) then
+			http = http or game:GetService("HttpService")
+			local streamType = Transport.webStreamType(http, settings.webStreamType)
+			if streamType then
+				add("direct", settings.baseURL, providerAuth, streamType)
+			end
+		end
+		if settings.mode ~= "buffered" then
+			add("incremental", relayURL, relayAuth)
+		end
+		if settings.mode ~= "incremental" then
+			add("buffered", settings.baseURL, providerAuth)
+		end
 	end
-	if mode ~= "offline" and not authorization and not settings.allowUnauthenticated then
-		assert(settings.replay, "Configure a server API key or an offline replay")
-		mode = "offline"
-	end
-	assert(mode == "offline" or (url and settings.model), "Configure the live endpoint and model")
-	local scheduler = settings.scheduler or task
+	local mode = if transports[1] then transports[1].mode else "offline"
+	assert(
+		mode ~= "offline" or settings.mode == "offline" or settings.replay,
+		"Configure a live endpoint and credentials or an offline replay"
+	)
+	assert(mode == "offline" or settings.model, "Configure the live model")
 	local descriptions = {}
 	for _, name in Model.keys(settings.tools or {}) do
 		local tool = (settings.tools :: { [string]: Tool })[name]
@@ -413,17 +468,8 @@ function Server.start(settings: Options): Server
 			promptOptions = settings.promptOptions,
 			maxTokens = settings.maxTokens,
 		},
-		transport = {
-			http = if mode == "offline" then nil else settings.httpService or game:GetService("HttpService"),
-			mode = mode,
-			baseURL = url or "",
-			authorization = authorization,
-			wait = scheduler.wait,
-			spawn = scheduler.spawn,
-			pollInterval = settings.pollInterval,
-			interval = settings.interval or 0.025,
-			maxBodyBytes = settings.maxBodyBytes or 2 * 1024 * 1024,
-		},
+		transports = transports,
+		interval = interval,
 		states = {},
 		connections = {},
 		workers = 0,

@@ -5,6 +5,7 @@ local Json = require("../src/lang/json")
 local Support = require("./support")
 local Mock = require("./mock/roblox")
 local Harness = require("./mock/chat")
+local WebStream = require("./mock/web_stream")
 local SSE = OpenUI.LLM.SSE
 
 local function event(text: string, reason: string?): string
@@ -157,7 +158,101 @@ return function(): Support.Counts
 			end,
 		},
 		{
-			name = "default relay displays the first text before the second upstream event",
+			name = "default direct stream paints a visible label before provider completion without a relay",
+			check = function()
+				local http = WebStream.new(function(spec)
+					assert(spec.Url == "https://provider.invalid/v1/chat/completions")
+					assert(spec.Headers.Accept == "text/event-stream")
+					assert(spec.Headers["Content-Type"] == "application/json")
+					assert(spec.Headers.Authorization == "Bearer provider-test")
+					assert(Json.decode(spec.Body).stream)
+				end)
+				local host = Harness.new({
+					baseURL = "https://provider.invalid/v1",
+					model = "mock",
+					httpService = http,
+					webStreamType = WebStream.RawStream,
+					getApiKey = function()
+						return {
+							AddPrefix = function(_, prefix)
+								return prefix .. "provider-test"
+							end,
+						}
+					end,
+				})
+				local chat = host:client()
+				assert(chat:send("Show direct status"))
+				local stream = assert(http.clients[1])
+				stream:open()
+				local firstEvent = event('root = Stack([first, second])\nfirst = TextContent("Direct")\n')
+				stream:receive(firstEvent:sub(1, 11))
+				stream:receive(firstEvent:sub(12))
+				host:tick()
+				local view = chat.views[1].view
+				local first = assert(view:instanceFor("first"))
+				assert(first.Text == "Direct" and first.Visible and first.Parent)
+				assert(view:instanceFor("second") == nil and chat.active and stream.ConnectionState == "Open")
+				stream:receive(body('second = TextContent("Finished")'))
+				host:tick()
+				assert(chat.active == nil and stream.aborted and #http.clients == 1)
+				assert(view:instanceFor("second").Text == "Finished" and view:instanceFor("first") == first)
+				assert(chat:send("Start another stream"))
+				local stopped = assert(http.clients[2])
+				stopped:open()
+				Mock.click(chat.stopButton)
+				host:tick()
+				assert(stopped.aborted and chat.active == nil)
+				chat:destroy()
+				host.server:destroy()
+			end,
+		},
+		{
+			name = "an unavailable direct stream tries the relay before buffered playback",
+			check = function()
+				local urls = {}
+				local http: any = WebStream.new(function() end)
+				function http:RequestAsync(spec)
+					table.insert(urls, spec.Url)
+					if spec.Url == "https://relay.invalid/streams" then
+						assert(spec.Headers.Authorization == "Bearer relay-test")
+						return response("", 503)
+					end
+					assert(spec.Url == "https://provider.invalid/v1/chat/completions")
+					assert(spec.Headers.Authorization == "Bearer provider-test")
+					return response(body('root = TextContent("Recovered")'))
+				end
+				local host = Harness.new({
+					baseURL = "https://provider.invalid/v1",
+					relayURL = "https://relay.invalid",
+					model = "mock",
+					httpService = http,
+					webStreamType = WebStream.RawStream,
+					getApiKey = function()
+						return "provider-test"
+					end,
+					getRelayToken = function()
+						return "relay-test"
+					end,
+					interval = 0,
+				})
+				local chat = host:client()
+				assert(chat:send("Try fallback"))
+				http.clients[1]:fail(0, "private socket error")
+				host:tick()
+				assert(#urls == 2 and http.clients[1].aborted and not chat.active)
+				assert(chat.views[1].view:instanceFor("root").Text == "Recovered")
+				assert(chat:send("No fallback after opening"))
+				http.clients[2]:open()
+				http.clients[2]:fail(0, "private socket error")
+				host:tick()
+				assert(#urls == 2 and chat.errorBanner.Visible and http.clients[2].aborted)
+				assert(not chat.errorLabel.Text:find("private"))
+				chat:destroy()
+				host.server:destroy()
+			end,
+		},
+		{
+			name = "without WebStreamClient the default relay paints before the second upstream event",
 			check = function()
 				local polls, deleted = 0, false
 				local env

@@ -29,7 +29,7 @@ In Studio, right-click **ReplicatedStorage** in Explorer, choose **Insert from F
 Built for the Burn The Chat Renderer track. Lune passes **218/218** headless checks, including **59/59** official language fixtures, **12/12** runtime interactions and the same **12/12** through mock Roblox controls. Four prompt snapshots match lang-core byte for byte. A fifth test covers a custom library.
 
 - All 84 bundled widget signatures mount in a mock that checks property names against Roblox class metadata. Tests cover keyed Instance reuse, mixed child slots, form validation, deferred actions, query retry, factory error recovery and in-place edits. Charts, date entry, sliders and modals use simplified controls.
-- Live chat defaults to incremental delivery when `RelayURL` is set. The HTTP loopback test verifies that the first label is visible in the mock tree before the upstream sends its second event. The offline demo bundles three recordings from Nebius.
+- Live chat defaults to a direct provider stream. The WebStreamClient mock and the separate relay HTTP loopback both verify that the first label is visible before upstream completion. The offline demo bundles three recordings from Nebius.
 - CI checks both clean-checkout Rojo builds, the demo script classes and placement, the generated library, StyLua, the Lune suites and the HTTP loopback. [CI workflow](.github/workflows/ci.yml)
 
 Studio Play, native layout and input, string `require` resolution, experience secrets and Roblox networking still need Studio verification. The screenshots show HTML renders of the mock tree. Accessibility, a Wally release and a short demo video remain open.
@@ -89,17 +89,18 @@ The preview tool writes self-contained HTML under `out/preview`. The screenshots
 
 ## Live Studio chat demo
 
-1. Run the Python relay with Python 3.10 or later, or use the container with `tools/` as the build context and `relay.Dockerfile` as the Dockerfile. Set `OPENUI_RELAY_TOKEN` to a private shared token and `OPENUI_API_KEY` (or `NEBIUS_API_KEY`) to the upstream key. The relay uses the Python standard library and listens on port 8788. The script binds to loopback by default and the container binds to all interfaces. Run it behind an HTTPS reverse proxy accessible to Roblox. Set `OPENUI_RELAY_UPSTREAM` to change the default Nebius provider URL. [Python relay](tools/stream_relay.py) · [Relay Dockerfile](tools/relay.Dockerfile)
-2. In Studio, enable **Allow HTTP Requests** under **File → Experience Settings → Security**. Under **ServerScriptService → OpenUIDemo**, set the preconfigured `RelayURL` string attribute to your relay's HTTPS URL. The default model is `Qwen/Qwen3-30B-A3B-Instruct-2507`. Edit the `Model` attribute for other models.
-3. Add `OPENUI_RELAY_TOKEN` as a Studio local secret for local play or an experience secret for a hosted experience. Scope it to the relay domain. Press **Play** and look for **LIVE · INCREMENTAL STREAMING** in the panel. [Roblox HTTP setup](https://create.roblox.com/docs/cloud-services/http-service) · [Roblox Secrets Store](https://create.roblox.com/docs/cloud-services/secrets)
+1. In Studio, enable **Allow HTTP Requests** under **File → Experience Settings → Security**. The demo's `BaseURL` and `Model` attributes under **ServerScriptService → OpenUIDemo** default to Nebius and `Qwen/Qwen3-30B-A3B-Instruct-2507`. [Roblox HTTP setup](https://create.roblox.com/docs/cloud-services/http-service)
+2. Add `OPENUI_API_KEY` as a Studio local secret or a hosted experience secret. Scope it to the provider domain. Leave `Transport` at `auto` and press **Play**. The server Script sends an authenticated POST to the provider with `HttpService:CreateWebStreamClient` and parses SSE from the incoming raw chunks. [Roblox Secrets Store](https://create.roblox.com/docs/cloud-services/secrets) · [Roblox WebStreamClient API](https://create.roblox.com/docs/reference/engine/classes/HttpService#CreateWebStreamClient)
+3. For an optional streaming fallback, run the standard-library relay with Python 3.10+ or use the Dockerfile in `tools/`. Set `OPENUI_RELAY_TOKEN` and the relay's own `OPENUI_API_KEY` or `NEBIUS_API_KEY`. Serve port 8788 behind an HTTPS reverse proxy, set the demo's `RelayURL` to that URL, and add a Studio or experience secret named `OPENUI_RELAY_TOKEN` scoped to the relay domain. Set `OPENUI_RELAY_UPSTREAM` on the relay to change its provider URL. [Python relay](tools/stream_relay.py) · [Relay Dockerfile](tools/relay.Dockerfile)
 
 | Panel label | Delivery |
 | --- | --- |
-| **OFFLINE REPLAY** | Replays checked-in answer deltas. The demo uses this mode when its live endpoint or server secret is unavailable. |
-| **LIVE · INCREMENTAL STREAMING** | Default with `RelayURL`. The server long-polls a relay that reads provider SSE as it arrives, so the game can render while the upstream request is still running. |
-| **LIVE · BUFFERED PLAYBACK** | Set `Transport` to `buffered`, set `BaseURL` to the provider URL, and add `OPENUI_API_KEY` scoped to the provider domain. `RequestAsync` waits for the entire SSE body, then the server plays back its deltas. |
+| **OFFLINE REPLAY** | Replays checked-in answer deltas. The demo uses this mode without live credentials or with `Transport=offline`. |
+| **LIVE · DIRECT STREAMING (AUTO)** | The default live configuration tries the provider stream first. For availability failures before a stream opens, it tries the configured relay and then buffered playback. |
+| **LIVE · INCREMENTAL STREAMING** | The relay is the first available route or `Transport=incremental` explicitly selects it. The server polls for SSE fragments while the upstream runs. |
+| **LIVE · BUFFERED PLAYBACK** | The provider's WebStreamClient API and relay are unavailable at startup, or `Transport=buffered` explicitly selects this mode. `RequestAsync` waits for the entire SSE body before playing its deltas. |
 
-The relay accepts authenticated `POST /streams` with a Chat Completions request and returns a stream ID. `GET /streams/{id}?from=0` long-polls for UTF-8 SSE text fragments and returns `chunks`, the next `next` cursor, `done`, and an optional error code. The cursor counts fragments, so retrying a poll with the same cursor can reread them. `DELETE /streams/{id}` releases the buffer and asks the upstream worker to stop. The Stop button immediately keeps the current UI on screen and discards later chunks. In buffered mode an already-running `RequestAsync` can finish in the background. In incremental mode the server releases the relay stream after any outstanding poll returns.
+The relay accepts authenticated `POST /streams` with a Chat Completions request and returns a stream ID. `GET /streams/{id}?from=0` long-polls for UTF-8 SSE text fragments and returns `chunks`, the next `next` cursor, `done`, and an optional error code. The cursor counts fragments, so retrying a poll with the same cursor can reread them. `DELETE /streams/{id}` releases the buffer and asks the upstream worker to stop. The Stop button keeps the current UI on screen. The server closes a direct stream promptly, releases a relay stream after any pending poll, or lets an outstanding buffered request finish in the background. A failure after a direct stream opens is reported to the chat for manual retry.
 
 ### Mount chat in your experience
 
@@ -113,10 +114,10 @@ local remotes = OpenUI.ChatRemotes.create(storage)
 
 OpenUI.OpenUIServer.start({
     remotes = remotes,
-    relayURL = "https://your-relay.example.com",
+    baseURL = "https://api.tokenfactory.nebius.com/v1",
     model = "Qwen/Qwen3-30B-A3B-Instruct-2507",
     getApiKey = function()
-        return HttpService:GetSecret("OPENUI_RELAY_TOKEN")
+        return HttpService:GetSecret("OPENUI_API_KEY")
     end,
 })
 ```

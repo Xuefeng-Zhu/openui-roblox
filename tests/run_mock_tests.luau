@@ -6,6 +6,24 @@ local Support = require("./support")
 return function(): Support.Counts
 	return Support.run("Roblox mock", {
 		{
+			name = "unknown properties fail on the specific Roblox class",
+			check = function()
+				local env = Mock.new()
+				local label = env.Instance.new("TextLabel")
+				label.Text = "OpenUI"
+				assert(label.Text == "OpenUI")
+				assert(not pcall(function()
+					label.Tex = "Typo"
+				end))
+				local frame = env.Instance.new("Frame")
+				frame.Visible = false
+				assert(not frame.Visible)
+				assert(not pcall(function()
+					frame.Text = "Text belongs to a label"
+				end))
+			end,
+		},
+		{
 			name = "Instance lifecycle and input signals",
 			check = function()
 				local env = Mock.new()

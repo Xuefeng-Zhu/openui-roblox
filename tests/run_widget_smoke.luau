@@ -96,8 +96,25 @@ return function(): Support.Counts
 				local source = "root = Stack([widget])\nwidget = " .. component(name, 0)
 				view:setResponse(source)
 				assert(#errors == 0, source .. "\n" .. table.concat(errors, "\n"))
-				assert(view:instanceFor("widget"), "Missing " .. source)
-				assert(view:instanceFor("widget"):GetAttribute("OpenUIComponent") == name)
+				local widget = assert(view:instanceFor("widget"), "Missing " .. source)
+				assert(widget:GetAttribute("OpenUIComponent") == name)
+				assert(widget:IsA("GuiObject") and widget:IsDescendantOf(view.root))
+				assert(widget.Visible == (name ~= "Modal"))
+				local automatic = env.Enum.AutomaticSize
+				assert(
+					widget.Size.X.Scale > 0
+						or widget.Size.X.Offset > 0
+						or widget.AutomaticSize == automatic.X
+						or widget.AutomaticSize == automatic.XY
+				)
+				if name == "Button" or name == "TextContent" or name == "Tag" then
+					assert(widget.Text == "Sample" and widget.TextSize > 0 and widget.FontFace.Family ~= "")
+				elseif name == "Input" then
+					assert(widget:IsA("TextBox") and not widget.ClearTextOnFocus and widget.Selectable)
+				elseif name == "Stack" or name == "Card" then
+					local layout = assert(widget:FindFirstChildOfClass("UIListLayout"))
+					assert(layout.SortOrder == env.Enum.SortOrder.LayoutOrder)
+				end
 				view:destroy()
 			end,
 		})

@@ -1,6 +1,7 @@
 --!strict
 
 local Signal = require("../../src/render/signal")
+local roblox = require("@lune/roblox")
 local luneTask = require("@lune/task")
 
 local Mock = {}
@@ -17,31 +18,25 @@ local events = {
 	InputChanged = true,
 	InputEnded = true,
 }
-local ancestry = {
-	Frame = "GuiObject",
-	ScrollingFrame = "GuiObject",
-	TextLabel = "GuiObject",
-	TextBox = "GuiObject",
-	TextButton = "GuiButton",
-	ImageLabel = "GuiObject",
-	GuiButton = "GuiObject",
-	UIListLayout = "UIComponent",
-	UIGridLayout = "UIComponent",
-	UIPadding = "UIComponent",
-	UICorner = "UIComponent",
-	UIStroke = "UIComponent",
-	UIGradient = "UIComponent",
-	UIFlexItem = "UIComponent",
-	UITextSizeConstraint = "UIComponent",
-}
-local function isA(class: string?, target: string): boolean
-	while class do
-		if class == target or target == "Instance" then
-			return true
-		end
-		class = ancestry[class]
+local reflection = roblox.getReflectionDatabase()
+local classes = {}
+local function classInfo(name: string)
+	local known = classes[name]
+	if known then
+		return known
 	end
-	return false
+	local properties, ancestors = { Parent = true }, {}
+	local class = assert(reflection:GetClass(name), "Unknown Roblox class " .. name)
+	while class do
+		ancestors[class.Name] = true
+		for property in class.Properties do
+			properties[property] = true
+		end
+		class = if class.Superclass then reflection:GetClass(class.Superclass) else nil
+	end
+	known = { properties = properties, ancestors = ancestors }
+	classes[name] = known
+	return known
 end
 
 local mt = {}
@@ -62,6 +57,9 @@ function mt.__index(self: any, key: string): any
 end
 
 function mt.__newindex(self: any, key: string, value: any)
+	if not self._class.properties[key] then
+		error(self.ClassName .. " has no property " .. key, 2)
+	end
 	local old = self._props[key]
 	if old == value then
 		return
@@ -122,7 +120,18 @@ function methods.FindFirstChildOfClass(self: any, class: string): any
 end
 
 function methods.IsA(self: any, class: string): boolean
-	return isA(self.ClassName, class)
+	return self._class.ancestors[class] == true
+end
+
+function methods.IsDescendantOf(self: any, ancestor: any): boolean
+	local parent = self.Parent
+	while parent do
+		if parent == ancestor then
+			return true
+		end
+		parent = parent.Parent
+	end
+	return false
 end
 
 function methods.GetPropertyChangedSignal(self: any, key: string): Signal.Signal
@@ -236,6 +245,7 @@ function Mock.new(): any
 	}
 	env.Instance = {
 		new = function(class: string)
+			local info = classInfo(class)
 			local props = {
 				ClassName = class,
 				Name = class,
@@ -256,7 +266,13 @@ function Mock.new(): any
 				AbsoluteSize = vector2(768, 600),
 				AnchorPoint = vector2(),
 			}
+			for name in props do
+				if not info.properties[name] then
+					props[name] = nil
+				end
+			end
 			return setmetatable({
+				_class = info,
 				_props = props,
 				_children = {},
 				_signals = {},

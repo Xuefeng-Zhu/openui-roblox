@@ -1,0 +1,172 @@
+--!strict
+
+local Model = require("../src/lang/model")
+local Parser = require("../src/lang/parser")
+local Support = require("./support")
+local Validation = require("../src/lang/validation")
+
+local function parser(): Parser.Parser
+	return Parser.new(Support.library, Support.functions)
+end
+
+local function root(result: Model.Result): Model.Element
+	return assert(result.root, "Expected a root component")
+end
+
+return function(): Support.Counts
+	return Support.run("Language unit tests", {
+		{
+			name = "Partial strings and escapes",
+			check = function()
+				local stream = parser()
+				local partial = stream:push([=[root = Text("hello\]=])
+				assert(partial.incomplete)
+				assert(root(partial).props.text == "hello\\")
+				partial = stream:push([=[n\uD83D\u]=])
+				assert(partial.incomplete)
+				assert(root(stream:push([=[DE00")]=])).props.text == "hello\n😀")
+				assert(not stream:finish().incomplete)
+			end,
+		},
+		{
+			name = "Partial call retains finished array children",
+			check = function()
+				local stream = parser()
+				local partial = stream:push('root = Stack([Text("ready"), Text(')
+				assert(partial.incomplete)
+				local children = root(partial).props.children
+				assert(#children == 1 and children[1].props.text == "ready")
+				local completed = stream:push('"next")])')
+				assert(not completed.incomplete)
+				assert(root(completed).props.children[2].props.text == "next")
+			end,
+		},
+		{
+			name = "Forward references omit pending children and reuse completed statements",
+			check = function()
+				local stream = parser()
+				local first = stream:push("root = Stack([title, null])\n")
+				Support.equal(first.unresolved, { "title" }, "Pending reference")
+				Support.equal(root(first).props.children, { Model.null }, "Only explicit null is present")
+				local second = stream:push('title = Text("Here")\n')
+				assert(#second.unresolved == 0)
+				local child = root(second).props.children[1]
+				assert(child.id == "title" and child.props.text == "Here")
+				local third = stream:push('other = Text("unused")')
+				assert(second.statements[1] == third.statements[1], "The compiled root should be reused")
+			end,
+		},
+		{
+			name = "Incomplete duplicate leaves the completed definition visible",
+			check = function()
+				local stream = parser()
+				local partial =
+					stream:push('root = Stack([title])\ntitle = Text("first")\ntitle = Text("last')
+				assert(root(partial).props.children[1].props.text == "first")
+				assert(root(stream:finish()).props.children[1].props.text == "last")
+			end,
+		},
+		{
+			name = "CRLF and multiline ternary across every split point",
+			check = function()
+				local source =
+					'root = true\r\n  // comment\r\n  ? Text(data.label)\r\n  : {label: "else"}\r\ndata = {label: "yes"}'
+				local stream = parser()
+				local expected = stream:parse(source)
+				assert(root(expected).props.text == "yes")
+				for index = 0, #source do
+					stream:begin()
+					stream:push(source:sub(1, index))
+					stream:push(source:sub(index + 1))
+					local actual = stream:finish()
+					Support.equal(
+						Support.summarize(actual),
+						Support.summarize(expected),
+						"Tree at split " .. index
+					)
+					Support.equal(actual.statements, expected.statements, "Statements at split " .. index)
+					Support.equal(actual.errors, expected.errors, "Diagnostics at split " .. index)
+				end
+			end,
+		},
+		{
+			name = "Deep expressions succeed within the parser limit",
+			check = function()
+				local input = "root = " .. string.rep("(", 128) .. 'Text("deep")' .. string.rep(")", 128)
+				assert(root(parser():parse(input)).props.text == "deep")
+				local excessive = "root = " .. string.rep("(", 200) .. 'Text("deep")' .. string.rep(")", 200)
+				local failed = parser():parse(excessive)
+				assert(failed.root == nil and failed.errors[1].code == "parse-exception")
+				assert(failed.errors[1].position ~= nil)
+			end,
+		},
+		{
+			name = "Diagnostic positions survive fence extraction and CRLF",
+			check = function()
+				local input =
+					'Introduction\r\n```openui-lang\r\nroot = Stack([\r\n  Missing("oops")\r\n])\r\n```'
+				local result = parser():parse(input)
+				local issue = assert(result.errors[1])
+				assert(issue.code == "unknown-component" and issue.statementId == "root")
+				Support.equal(issue.position, {
+					offset = input:find("Missing", 1, true),
+					line = 4,
+					column = 3,
+				}, "Diagnostic position")
+			end,
+		},
+		{
+			name = "All nine form validation rules accept and reject representative values",
+			check = function()
+				local cases: { { rule: Model.Object, valid: Model.Value, invalid: Model.Value } } = {
+					{ rule = { required = true }, valid = false, invalid = Model.null },
+					{ rule = { email = true }, valid = "user@example.com", invalid = "user @example.com" },
+					{
+						rule = { url = true },
+						valid = "https://example.com:443/path",
+						invalid = "relative/path",
+					},
+					{ rule = { numeric = true }, valid = "3.5px", invalid = "NaN" },
+					{ rule = { minLength = 2 }, valid = "😀", invalid = "a" },
+					{ rule = { maxLength = 2 }, valid = { 1, 2 }, invalid = { 1, 2, 3 } },
+					{ rule = { min = 2 }, valid = 2, invalid = 1.9 },
+					{ rule = { max = 4 }, valid = 4, invalid = "4.1px" },
+					{ rule = { pattern = "^(AB|CD)\\d{2}$" }, valid = "CD12", invalid = "CD1" },
+				}
+				for _, case in cases do
+					local name = tostring(next(case.rule))
+					assert(Validation.check(case.valid, case.rule) == nil, name .. " rejected a valid value")
+					assert(
+						Validation.check(case.invalid, case.rule) ~= nil,
+						name .. " accepted an invalid value"
+					)
+				end
+			end,
+		},
+		{
+			name = "Merge respects multiline expressions, deletion and state declarations",
+			check = function()
+				local stream = parser()
+				local current =
+					'root = Stack([body, stale])\nbody = Text("Old")\nstale = Text("Remove")\n$draft = "saved"'
+				local patch =
+					'root = Stack([body, extra])\nbody = true\n  ? Text("New")\n  : Text("Other")\nstale = null\nextra = Text($draft)'
+				local result = stream:parse(stream:merge(current, patch))
+				local children = root(result).props.children
+				assert(#result.statements == 4 and #result.errors == 0)
+				assert(children[1].props.text == "New" and children[2].props.text == "saved")
+				assert(result.state["$draft"] == "saved")
+			end,
+		},
+		{
+			name = "Bundled library loads without a filesystem",
+			check = function()
+				local stream = Parser.new()
+				local names = Model.keys(stream.library.components)
+				assert(#names == 84, "Wrong bundled signature count")
+				local result = stream:parse('root = Card([TextContent("Hello")])')
+				assert(#result.errors == 0 and root(result).props.children[1].props.text == "Hello")
+			end,
+		},
+	})
+end

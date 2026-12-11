@@ -1,8 +1,17 @@
 --!strict
 
 local process = require("@lune/process")
-local conformance = require("./run_conformance")()
-local interactions = require("./run_interactions")()
-if conformance.passed ~= conformance.total or interactions.passed ~= interactions.total then
+
+local suites = {
+	require("./run_conformance"),
+	require("./run_interactions"),
+	require("./run_language_tests"),
+}
+local failed = false
+for _, run in suites do
+	local counts = run()
+	failed = failed or counts.passed ~= counts.total
+end
+if failed then
 	process.exit(1)
 end

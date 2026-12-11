@@ -22,6 +22,7 @@ export type Tool = {
 export type Options = {
 	remotes: any,
 	httpService: any?,
+	runService: any?,
 	webStreamType: any?,
 	players: any?,
 	scheduler: any?,
@@ -421,10 +422,14 @@ function Server.start(settings: Options): Server
 			end
 		end
 		if not settings.mode and settings.baseURL and (providerAuth or settings.allowUnauthenticated) then
-			http = http or game:GetService("HttpService")
-			local streamType = Transport.webStreamType(http, settings.webStreamType)
-			if streamType then
-				add("direct", settings.baseURL, providerAuth, streamType)
+			local runService = settings.runService or (if game then game:GetService("RunService") else nil)
+			-- Roblox blocks WebStreamClient outside Studio even when the method exists.
+			if runService and runService:IsStudio() then
+				http = http or game:GetService("HttpService")
+				local streamType = Transport.webStreamType(http, settings.webStreamType)
+				if streamType then
+					add("direct", settings.baseURL, providerAuth, streamType)
+				end
 			end
 		end
 		if settings.mode ~= "buffered" then

@@ -53,6 +53,12 @@ nameInput = Input("name", "Callsign", "text", {required: true}, $name)
 submit = Button("Rename", Action([@ToAssistant("Rename the form", {edit: true})]))
 ]]
 
+local studio = {
+	IsStudio = function()
+		return true
+	end,
+}
+
 return function(): Support.Counts
 	return Support.run("LLM and chat", {
 		{
@@ -158,7 +164,7 @@ return function(): Support.Counts
 			end,
 		},
 		{
-			name = "default direct stream paints a visible label before provider completion without a relay",
+			name = "default Studio stream paints a visible label before provider completion without a relay",
 			check = function()
 				local http = WebStream.new(function(spec)
 					assert(spec.Url == "https://provider.invalid/v1/chat/completions")
@@ -172,6 +178,7 @@ return function(): Support.Counts
 					model = "mock",
 					httpService = http,
 					webStreamType = WebStream.RawStream,
+					runService = studio,
 					getApiKey = function()
 						return {
 							AddPrefix = function(_, prefix)
@@ -227,6 +234,7 @@ return function(): Support.Counts
 					model = "mock",
 					httpService = http,
 					webStreamType = WebStream.RawStream,
+					runService = studio,
 					getApiKey = function()
 						return "provider-test"
 					end,
@@ -249,6 +257,51 @@ return function(): Support.Counts
 				assert(not chat.errorLabel.Text:find("private"))
 				chat:destroy()
 				host.server:destroy()
+			end,
+		},
+		{
+			name = "published servers skip WebStreamClient and select the relay or buffered transport",
+			check = function()
+				for _, relay in { true, false } do
+					local http: any = WebStream.new(function()
+						error("Published servers must skip WebStreamClient")
+					end)
+					local urls = {}
+					function http:RequestAsync(spec)
+						table.insert(urls, spec.Url)
+						if spec.Url == "https://relay.invalid/streams" then
+							return response("", 503)
+						end
+						return response(body('root = TextContent("Published")'))
+					end
+					local host = Harness.new({
+						baseURL = "https://provider.invalid/v1",
+						relayURL = if relay then "https://relay.invalid" else nil,
+						model = "mock",
+						httpService = http,
+						webStreamType = WebStream.RawStream,
+						runService = {
+							IsStudio = function()
+								return false
+							end,
+						},
+						allowUnauthenticated = true,
+						interval = 0,
+					})
+					assert(host.server.mode == (if relay then "incremental" else "buffered"))
+					local chat = host:client()
+					assert(chat:send("Show published status"))
+					host:tick()
+					assert(#http.clients == 0)
+					assert(#urls == (if relay then 2 else 1))
+					if relay then
+						assert(urls[1] == "https://relay.invalid/streams")
+					end
+					assert(urls[#urls] == "https://provider.invalid/v1/chat/completions")
+					assert(chat.views[1].view:instanceFor("root").Text == "Published")
+					chat:destroy()
+					host.server:destroy()
+				end
 			end,
 		},
 		{

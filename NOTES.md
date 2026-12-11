@@ -49,3 +49,21 @@ The four prompt snapshots matched lang-core at `1d57534909714a1006ad5614444a6bfb
 The benchmark sends 9,782 bytes in 612 chunks of up to 16 bytes, with one simulated Heartbeat per chunk. It includes parsing, evaluation, reconciliation and mock property updates. Studio layout and GPU time are outside this measurement. Headless Chromium rendered four previews from the same mock Instance tree.
 
 The bundled controls have Roblox-specific presentations. Charts use GUI Frames and sample caps, dates use text entry, and sliders use stepped buttons. The modal is an in-flow dismissible panel. Use Roblox asset URIs for images. Unsupported or unloaded images display their alt text. The Markdown subset handles headings, emphasis, strikethrough, bullets, quotes and inline code. Browser links in Markdown are styled text, while action links emit `open_url`. Verify native layout, device focus, asset loading and soft keyboards in Studio. [Roblox ImageLabel documentation](https://create.roblox.com/docs/reference/engine/classes/ImageLabel)
+
+## Phase 3 chat and streaming
+
+- [LLM core](src/llm/init.luau) parses incremental SSE, frames stored assistant turns and builds Chat Completions requests from the active library. Failed, stopped and retried turns only enter conversation history on success. The default cap is 12 history pairs and 128 KiB, and request encoding drops older pairs to fit the 192 KiB request cap.
+- [OpenUIServer](src/llm/server.luau) owns credentials, the model request, per-player history, edit sources and tool handlers. The default limits are ten chat requests and sixty tool requests per player per minute, 12 KiB for input, 64 KiB for assembled output, 2 MiB for raw SSE, and a 90-second response deadline. Host tool handlers enforce game-specific authorization and argument checks.
+- [OpenUIChat](src/llm/chat.luau) mounts an embedded native view per new answer, turns `continue_conversation` actions into chat requests and applies completed edits in place. Stop and Retry share the original turn. On failure, a new answer retains its partial view and an edit keeps the previous view and typed fields.
+- The Studio demo defaults to offline replay without a server secret and buffered playback when a provider key is configured. The incremental option uses the Python relay, which accepts an independent relay token and pulls provider SSE while the Roblox server polls for available fragments. The relay demo path and the provider were verified from Lune. Roblox Studio HTTP, Secrets Store access, replication, layout and input remain unverified.
+- The default and demo Rojo builds passed. The Lune suite passed 211/211 checks, including 9 for the LLM and chat layer. Headless Chromium captured the real dashboard replay through the mock server and chat panel. [Chat screenshot](docs/screenshots/chat-dashboard.png)
+
+The manual live smoke used the local incremental relay and Nebius `Qwen/Qwen3-30B-A3B-Instruct-2507`. Times start immediately before the HTTP request and include relay polling and the mock-render tick. The recordings retain the raw model deltas.
+
+| Recorded turn | Deltas | First mounted Instance | Total | Final diagnostics |
+| --- | ---: | ---: | ---: | ---: |
+| Dashboard | 282 | 1,337 ms | 9,528 ms | 0 |
+| Crew form | 274 | 1,187 ms | 9,184 ms | 0 |
+| Supply shop | 219 | 1,331 ms | 10,167 ms | 0 |
+
+The first supply shop attempt had one action type mismatch. A more explicit prompt asked for the reservation button as a separate Stack child and captured a new, unmodified answer with zero diagnostics. The offline Studio edit examples are short authored patches against the recorded views. [Dashboard recording](examples/replays/dashboard.json) · [Form recording](examples/replays/form.json) · [Supply shop recording](examples/replays/inventory.json)

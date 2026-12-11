@@ -55,3 +55,73 @@ lune run tools/preview
 ```
 
 The preview tool writes self-contained HTML under `out/preview`. The screenshots show the mock layout in headless Chromium. [Dashboard](docs/screenshots/dashboard.png) · [Form validation](docs/screenshots/validation.png) · [Query retry](docs/screenshots/query-retry.png) · [Light theme](docs/screenshots/light-theme.png)
+
+## Studio chat demo
+
+```sh
+rojo build demo.project.json -o build/OpenUIDemo.rbxl
+```
+
+Open the place in Roblox Studio and press **Play**. Choose **Dashboard**, **Crew form**, or **Supply shop**. The buttons also work with keys **1**, **2**, and **3**. With no server secret, the panel shows **OFFLINE REPLAY** and plays the recorded Nebius answers. The supply shop still reads and updates per-player inventory through server tools. Its title follow-up and the crew form submit exercise sample offline edits.
+
+To turn on live chat, enable **Allow HTTP Requests** under **File → Experience Settings → Security**, and set the server secret `OPENUI_API_KEY` for your provider's domain. Use a Studio local secret for local play or the experience Secrets Store for a hosted experience. The server script defaults to Nebius and `Qwen/Qwen3-30B-A3B-Instruct-2507`. Set its string attributes `BaseURL` and `Model` to choose another OpenAI-compatible provider. [Roblox HTTP setup](https://create.roblox.com/docs/cloud-services/http-service) · [Roblox Secrets Store](https://create.roblox.com/docs/cloud-services/secrets)
+
+| Panel label | Delivery |
+| --- | --- |
+| **OFFLINE REPLAY** | Replays checked-in answer deltas. The demo uses this mode when its server secret is unavailable. |
+| **LIVE · BUFFERED PLAYBACK** | The demo's default live mode. `RequestAsync` waits for the entire SSE body, and the server then sends the deltas at a paced interval. |
+| **LIVE · INCREMENTAL STREAMING** | The server long-polls a relay that streams from the provider. The game can receive and render deltas while the upstream response is still running. |
+
+For incremental Studio mode, run [the relay](tools/stream_relay.py) behind an HTTPS endpoint accessible to the Roblox server. The relay needs Python with `requests`, the upstream `OPENUI_API_KEY` or `NEBIUS_API_KEY`, and a separate `OPENUI_RELAY_TOKEN`. Set the demo server script's `Transport` attribute to `incremental` and `BaseURL` to the relay base URL. In Studio, set `OPENUI_RELAY_TOKEN` as a secret for the relay host. Set `OPENUI_RELAY_UPSTREAM` in the relay process to change its provider URL. The relay binds to loopback by default. Allow for Roblox's HTTP request budget when choosing concurrent stream and polling limits.
+
+The relay accepts authenticated `POST /streams` with a Chat Completions request and returns a stream ID. `GET /streams/{id}?from=0` long-polls for UTF-8 SSE text fragments and returns `chunks`, the next `next` cursor, `done`, and an optional error code. The cursor counts fragments, so retrying a poll with the same cursor can reread them. `DELETE /streams/{id}` releases the buffer and asks the upstream worker to stop. The Stop button immediately keeps the current UI on screen and discards later chunks. In buffered mode an already-running `RequestAsync` can finish in the background. In incremental mode the server releases the relay stream after any outstanding poll returns.
+
+### Mount chat in your experience
+
+In a server Script:
+
+```luau
+local HttpService = game:GetService("HttpService")
+local storage = game:GetService("ReplicatedStorage")
+local OpenUI = require(storage.OpenUI)
+local remotes = OpenUI.ChatRemotes.create(storage)
+
+OpenUI.OpenUIServer.start({
+    remotes = remotes,
+    mode = "buffered",
+    baseURL = "https://api.tokenfactory.nebius.com/v1",
+    model = "Qwen/Qwen3-30B-A3B-Instruct-2507",
+    getApiKey = function()
+        return HttpService:GetSecret("OPENUI_API_KEY")
+    end,
+})
+```
+
+In a LocalScript, mount the panel in an existing ScreenGui or Frame:
+
+```luau
+local storage = game:GetService("ReplicatedStorage")
+local OpenUI = require(storage.OpenUI)
+local chat = OpenUI.OpenUIChat.mount(screenGui, {
+    remotes = OpenUI.ChatRemotes.fromFolder(storage:WaitForChild("OpenUIChatRemotes")),
+    viewOptions = { theme = "dark" },
+})
+chat:send("Show my inventory", { edit = false })
+```
+
+Chat streams a new view progressively. Follow-up turns use **Edit last** by default, and **New view** starts a separate response. A button's `@ToAssistant` action includes its scoped form values and targets that button's view for editing once it completes. Set `{edit: false}` in the action context to start a new view. Chat applies a completed patch to the existing view, keeping compatible typed inputs. Stop and failed turns retain any partial new view and offer Retry. A failed edit keeps the previous view intact.
+
+Register custom components in both the server Script and LocalScript before starting or mounting. The server generates its prompt from the active library and the `tools` registry. Each registry entry provides a `kind` of `query` or `mutation`, input and output schemas, and a `run(player, args)` handler. The handler should validate arguments and authorize the Roblox player before performing game operations. The demo validates the item name and stock server-side. Queries and mutations run when the client runtime evaluates `Query()` and `Mutation()`. [Demo registry](examples/studio-demo/DemoTools.luau)
+
+### Verify live capture
+
+Start the relay locally and run the manual Lune smoke test in another shell with the same relay token. `OPENUI_BASE_URL` defaults to `http://127.0.0.1:8788`. The relay uses the provider key, and Lune sends the relay token.
+
+```sh
+python tools/stream_relay.py
+lune run tests/live_smoke
+lune run tests/live_smoke -- --record
+lune run tools/bundle_replays
+```
+
+Use `OPENUI_SMOKE_MODE=buffered` with a direct OpenAI-compatible `OPENUI_BASE_URL` and provider key for a direct HTTP smoke test. Lune prints time to the first mounted mock Instance and final diagnostics. The checked-in captures came from the incremental relay. The dashboard replay screenshot shows the resulting mock chat panel in Chromium. Roblox Studio execution, experience secrets, native networking, device input and layout still need verification. [Live recordings](examples/replays) · [Recorded chat screenshot](docs/screenshots/chat-dashboard.png)

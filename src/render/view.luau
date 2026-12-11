@@ -1,5 +1,7 @@
 --!strict
 
+local DataWidgets = require("./data")
+local Content = require("./content")
 local Actions = require("../lang/actions")
 local Environment = require("./environment")
 local Forms = require("./forms")
@@ -86,7 +88,11 @@ local function render(self: View)
 		env = self.env,
 		theme = self.theme,
 		draw = function(name)
-			return Forms.mapping[name] or Widgets.mapping[name] or Widgets.fallback
+			return Forms.mapping[name]
+				or Content[name]
+				or DataWidgets[name]
+				or Widgets.mapping[name]
+				or Widgets.fallback
 		end,
 		registerField = function(field)
 			return self._runtime:registerField(field)

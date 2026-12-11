@@ -301,6 +301,42 @@ side = Query("other", {}, "waiting")]=]
 			end,
 		},
 		{
+			name = "Refresh intervals remain unique when the scheduler has no cancellation",
+			check = function()
+				local calls = 0
+				local scheduled: { () -> () } = {}
+				local runtime = OpenUI.Runtime.new({
+					library = Support.library,
+					tools = {
+						provider = {
+							tick = function()
+								calls += 1
+								return tostring(calls)
+							end,
+						},
+						scheduler = {
+							spawn = function(work)
+								work()
+							end,
+							delay = function(seconds, work)
+								assert(seconds == 30)
+								table.insert(scheduled, work)
+								return nil
+							end,
+						},
+					},
+				})
+				runtime:mount('root = Text(result)\nresult = Query("tick", {}, "waiting", 30)')
+				runtime:set("$unrelated", true)
+				assert(calls == 1 and #scheduled == 1)
+				scheduled[1]()
+				assert(calls == 2 and #scheduled == 2 and root(runtime.frame).props.text == "2")
+				runtime:begin()
+				scheduled[2]()
+				assert(calls == 2 and #scheduled == 2)
+			end,
+		},
+		{
 			name = "Yielding mutation rejects duplicates and stops the failed action",
 			check = function()
 				local pending: thread? = nil

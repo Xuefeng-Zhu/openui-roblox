@@ -24,6 +24,8 @@ export type Options = {
 	scheduler: Scheduler?,
 }
 
+type Timer = { cancel: Cancel? }
+
 type Query = {
 	source: string,
 	generation: number,
@@ -33,7 +35,7 @@ type Query = {
 	inputs: { Value }?,
 	version: number,
 	error: Diagnostic?,
-	cancel: Cancel?,
+	timer: Timer?,
 }
 type Mutation = {
 	source: string,
@@ -59,10 +61,10 @@ Tools.__index = Tools
 export type Tools = typeof(setmetatable({} :: Data, Tools))
 
 local function cancelTimer(query: Query)
-	local cancel = query.cancel
-	query.cancel = nil
-	if cancel then
-		cancel()
+	local timer = query.timer
+	query.timer = nil
+	if timer and timer.cancel then
+		timer.cancel()
 	end
 end
 
@@ -232,10 +234,15 @@ end
 local function schedule(self: Tools, id: string, query: Query, generation: number, seconds: number?)
 	local scheduler = self.options.scheduler
 	local delay = if scheduler then scheduler.delay else nil
-	if not query.cancel and delay and seconds and seconds > 0 and seconds < math.huge then
-		query.cancel = delay(seconds, function()
+	if not query.timer and delay and seconds and seconds > 0 and seconds < math.huge then
+		local timer: Timer = {}
+		query.timer = timer
+		timer.cancel = delay(seconds, function()
+			if query.timer ~= timer then
+				return
+			end
+			query.timer = nil
 			if self.active and self.queries[id] == query and query.generation == generation then
-				query.cancel = nil
 				self:refresh(id)
 			end
 		end)

@@ -1,5 +1,8 @@
 --!strict
 
--- Phase 2 will mount evaluated frames as Roblox GUI Instances and route widget
--- events through the language runtime's fields and actions.
-return table.freeze({})
+local View = require("@self/view")
+
+export type View = View.View
+export type Options = View.Options
+
+return table.freeze({ mount = View.mount })

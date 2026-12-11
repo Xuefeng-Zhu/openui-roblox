@@ -190,6 +190,14 @@ function Runtime.validate(self: Runtime, scope: string?): { [string]: string }
 	return self.store:validate(scope)
 end
 
+function Runtime.restore(self: Runtime, values: Object, forms: { [string]: Object }?)
+	local restored = State.new(values, forms)
+	restored:applyDefaults(self.program.defaults)
+	restored.fields = self.store.fields
+	self.store = restored
+	stateChanged(self)
+end
+
 function Runtime.snapshot(self: Runtime): { state: Object, forms: { [string]: Object } }
 	return self.store:snapshot()
 end

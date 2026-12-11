@@ -6,6 +6,7 @@ local LibrarySpec = require("@self/lang/library_spec")
 local Model = require("@self/lang/model")
 local Parser = require("@self/lang/parser")
 local Prompt = require("@self/lang/prompt")
+local Render = require("@self/render")
 local Runtime = require("@self/lang/runtime")
 local Serializer = require("@self/lang/serializer")
 local Source = require("@self/lang/source")
@@ -26,6 +27,8 @@ export type Runtime = Runtime.Runtime
 export type RuntimeOptions = Runtime.Options
 export type Scheduler = Tools.Scheduler
 export type Tool = Tools.Tool
+export type View = Render.View
+export type ViewOptions = Render.Options
 
 return table.freeze({
 	Errors = Errors,
@@ -36,6 +39,7 @@ return table.freeze({
 	Serializer = Serializer,
 	Source = Source,
 	Validation = Validation,
+	mount = Render.mount,
 	null = Model.null,
 	object = Model.object,
 })

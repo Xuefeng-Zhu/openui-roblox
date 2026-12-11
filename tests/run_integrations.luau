@@ -8,6 +8,42 @@ local inventory = require("../examples/inventory_slot")
 return function(): Support.Counts
 	return Support.run("Native integration", {
 		{
+			name = "failed factory restores retained properties and clears its error on recovery",
+			check = function()
+				OpenUI.register("FallibleLabel", {
+					type = "object",
+					properties = OpenUI.object({ text = { type = "string" } }, { "text" }),
+					required = { "text" },
+				}, function(ctx)
+					local label = ctx.part("root", "TextLabel", { Text = ctx.props.text })
+					label.Text = ctx.props.text .. "!"
+					if ctx.props.text == "bad" then
+						ctx.part("NewLabel", "TextLabel", { Text = "leaked" }, label)
+						error("Label failed", 0)
+					end
+					return label
+				end)
+				local env, emitted = Mock.new(), {}
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env })
+				view.errors:Connect(function(errors)
+					table.insert(emitted, errors)
+				end)
+				view:setResponse('root = Stack([label])\n$text = "good"\nlabel = FallibleLabel($text)')
+				local label = assert(view:instanceFor("label"))
+				assert(label.Text == "good!" and #emitted == 0)
+				for _ = 1, 2 do
+					view:setState({ state = { ["$text"] = "bad" }, forms = {} })
+					assert(view:instanceFor("label") == label and label.Text == "good!")
+					assert(label:FindFirstChild("NewLabel") == nil)
+					assert(#emitted == 1 and #emitted[1] == 1 and emitted[1][1].message == "Label failed")
+				end
+				view:setState({ state = { ["$text"] = "recovered" }, forms = {} })
+				assert(view:instanceFor("label") == label and label.Text == "recovered!")
+				assert(#emitted == 2 and #emitted[2] == 0)
+				view:destroy()
+			end,
+		},
+		{
 			name = "unrestricted custom slots reconcile primitives and components in order",
 			check = function()
 				OpenUI.register("MixedSlot", {

@@ -49,6 +49,7 @@ export type Driver = {
 	env: Environment.Environment,
 	theme: any,
 	draw: (string) -> Draw,
+	isCustom: ((string) -> boolean)?,
 	report: (Model.Diagnostic) -> (),
 	registerField: (State.Field) -> () -> (),
 	readField: (State.Field) -> any,
@@ -67,6 +68,28 @@ type Pass = {
 }
 
 local Tree = {}
+
+-- Native instances cannot enumerate their properties at runtime. Journal all
+-- writes made by part(), plus common properties assigned directly by custom factories.
+local customProperties = {
+	"Parent",
+	"Name",
+	"Visible",
+	"LayoutOrder",
+	"Size",
+	"Position",
+	"Rotation",
+	"BackgroundTransparency",
+	"BackgroundColor3",
+	"Text",
+	"TextColor3",
+	"TextTransparency",
+	"TextSize",
+	"FontFace",
+	"Image",
+	"ImageColor3",
+	"ImageTransparency",
+}
 
 local function dispose(entry: Entry)
 	for _, child in entry.children do
@@ -111,7 +134,38 @@ local function update(
 		}
 	end
 	local node = entry
-	node.element = element
+	local custom = driver.isCustom and driver.isCustom(element.type)
+	local previousParts, previousBindings = {}, {}
+	local changes: { { instance: InstanceLike, name: string, value: any } } = {}
+	local changed: { [InstanceLike]: { [string]: boolean } } = {}
+	local queued: { () -> () } = {}
+	local oldState = if custom then table.clone(node.localState) else nil
+	local cleanupCount, focusCount = #node.cleanups, #pass.focus
+	local function remember(instance: InstanceLike, name: string, value: any)
+		local recorded = changed[instance]
+		if not recorded then
+			recorded = {}
+			changed[instance] = recorded
+		end
+		if not recorded[name] then
+			recorded[name] = true
+			table.insert(changes, { instance = instance, name = name, value = value })
+		end
+	end
+	local function assign(instance: InstanceLike, name: string, value: any)
+		local old = instance[name]
+		if old ~= value then
+			instance[name] = value
+			remember(instance, name, old)
+		end
+	end
+	local function afterDraw(callback: () -> ())
+		if custom then
+			table.insert(queued, callback)
+		else
+			callback()
+		end
+	end
 	local usedParts, usedChildren, usedFields, usedListeners = {}, {}, {}, {}
 	local occurrences: { [string]: number } = {}
 	local orders: { [InstanceLike]: number } = {}
@@ -129,23 +183,27 @@ local function update(
 		submit = submit,
 		part = function(key, class, props, target)
 			local instance = node.parts[key]
-			if instance and instance.ClassName ~= class then
-				instance:Destroy()
-				instance = nil
-			end
-			if not instance then
+			if not instance or instance.ClassName ~= class then
+				table.insert(previousParts, { key = key, original = instance })
 				instance = driver.env.Instance.new(class)
 				instance.Name = if key:sub(1, 1) == "\0" then class else key
 				node.parts[key] = instance
+			elseif custom and not changed[instance] then
+				for _, name in customProperties do
+					local readable, value = pcall(function()
+						return instance[name]
+					end)
+					if readable then
+						remember(instance, name, value)
+					end
+				end
 			end
 			usedParts[key] = true
 			for name, value in props or {} do
-				if instance[name] ~= value then
-					instance[name] = value
-				end
+				assign(instance, name, value)
 			end
 			if target and instance.Parent ~= target then
-				instance.Parent = target
+				assign(instance, "Parent", target)
 			end
 			return instance
 		end,
@@ -223,7 +281,9 @@ local function update(
 					end
 				end
 			end
-			walk(value, slot, depth, true)
+			afterDraw(function()
+				walk(value, slot, depth, true)
+			end)
 		end,
 		bind = function(key, options)
 			local field: State.Field = {
@@ -235,11 +295,8 @@ local function update(
 				binding = if Model.isBinding(options.value) then options.value.name else nil,
 			}
 			local bound = node.bindings[key]
-			if bound and not Model.equal(bound.field, field) then
-				bound.cleanup()
-				bound = nil
-			end
-			if not bound then
+			if not bound or not Model.equal(bound.field, field) then
+				table.insert(previousBindings, { key = key, original = bound })
 				bound = { field = field, cleanup = driver.registerField(field) }
 				node.bindings[key] = bound
 			end
@@ -255,7 +312,9 @@ local function update(
 			return driver.dispatch(action, label, scope, if shouldSubmit == nil then submit else shouldSubmit)
 		end,
 		onSubmit = function(instance, callback)
-			driver.onSubmit(scope, instance, callback)
+			afterDraw(function()
+				driver.onSubmit(scope, instance, callback)
+			end)
 		end,
 		submitForm = function()
 			driver.submitForm(scope)
@@ -264,22 +323,24 @@ local function update(
 			exposed = instance
 		end,
 		listen = function(key, event, callback)
-			local listener = node.listeners[key]
-			if listener and listener.signal ~= event then
-				listener.connection:Disconnect()
-				listener = nil
-			end
-			if not listener then
-				local record: Listener = { signal = event, connection = nil, callback = callback }
-				record.connection = event:Connect(function(...)
-					record.callback(...)
-				end)
-				listener = record
-				node.listeners[key] = listener
-			else
-				listener.callback = callback
-			end
-			usedListeners[key] = true
+			afterDraw(function()
+				local listener = node.listeners[key]
+				if listener and listener.signal ~= event then
+					listener.connection:Disconnect()
+					listener = nil
+				end
+				if not listener then
+					local record: Listener = { signal = event, connection = nil, callback = callback }
+					record.connection = event:Connect(function(...)
+						record.callback(...)
+					end)
+					listener = record
+					node.listeners[key] = listener
+				else
+					listener.callback = callback
+				end
+				usedListeners[key] = true
+			end)
 		end,
 		onCleanup = function(callback)
 			if not node.root then
@@ -291,7 +352,20 @@ local function update(
 		end,
 		invalidate = driver.invalidate,
 	}
-	local ok, root = pcall(driver.draw(element.type), ctx)
+	local ok, root = pcall(function()
+		local instance = driver.draw(element.type)(ctx)
+		if
+			instance
+			and (typeof(instance) == "Instance" or type(instance) == "table")
+			and type(instance.IsA) == "function"
+			and instance:IsA("GuiObject")
+		then
+			for _, callback in queued do
+				callback()
+			end
+		end
+		return instance
+	end)
 	if
 		not ok
 		or not root
@@ -299,6 +373,40 @@ local function update(
 		or type(root.IsA) ~= "function"
 		or not root:IsA("GuiObject")
 	then
+		for index = #changes, 1, -1 do
+			local change = changes[index]
+			pcall(function()
+				if change.instance[change.name] ~= change.value then
+					change.instance[change.name] = change.value
+				end
+			end)
+		end
+		for index = #previousParts, 1, -1 do
+			local part = previousParts[index]
+			if node.parts[part.key] ~= part.original then
+				node.parts[part.key]:Destroy()
+				node.parts[part.key] = part.original
+			end
+		end
+		for index = #previousBindings, 1, -1 do
+			local binding = previousBindings[index]
+			if node.bindings[binding.key] ~= binding.original then
+				node.bindings[binding.key].cleanup()
+				node.bindings[binding.key] = binding.original
+			end
+		end
+		for index = #node.cleanups, cleanupCount + 1, -1 do
+			pcall(table.remove(node.cleanups, index))
+		end
+		for index = #pass.focus, focusCount + 1, -1 do
+			pass.focus[index] = nil
+		end
+		if oldState then
+			table.clear(node.localState)
+			for key, value in oldState do
+				node.localState[key] = value
+			end
+		end
 		driver.report({
 			source = "runtime",
 			code = "render-error",
@@ -307,12 +415,16 @@ local function update(
 			message = if ok then "Component must return a GuiObject" else tostring(root),
 		})
 		root = node.root
-		for _, child in node.children do
+		local function retain(child: Entry)
+			for _, descendant in child.children do
+				retain(descendant)
+			end
 			if child.exposed then
 				pass.instances[child.element.id] = child.exposed
 			end
 		end
 		if root then
+			retain(node)
 			pass.instances[element.id] = node.exposed or root
 		else
 			dispose(node)
@@ -324,6 +436,17 @@ local function update(
 		end
 		return node
 	end
+	for _, part in previousParts do
+		if part.original then
+			part.original:Destroy()
+		end
+	end
+	for _, binding in previousBindings do
+		if binding.original then
+			binding.original.cleanup()
+		end
+	end
+	node.element = element
 	if node.root and node.root ~= root then
 		node.root:Destroy()
 	end

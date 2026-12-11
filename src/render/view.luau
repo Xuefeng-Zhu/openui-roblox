@@ -53,6 +53,7 @@ type Data = {
 	_processing: boolean,
 	_validated: { [string]: boolean },
 	_submitters: { [string]: { instance: any, callback: () -> () } },
+	_lastErrors: { Model.Diagnostic },
 }
 local View = {}
 View.__index = View
@@ -93,7 +94,7 @@ local function visible(control: any, boundary: any): boolean
 	return control == boundary
 end
 
-local function render(self: View)
+local function render(self: View, diagnostics: { Model.Diagnostic })
 	if self._disposed then
 		return
 	end
@@ -102,7 +103,15 @@ local function render(self: View)
 	local driver: Tree.Driver = {
 		env = self.env,
 		report = function(diagnostic)
-			self.errors:Fire({ diagnostic })
+			for _, previous in diagnostics do
+				if Model.equal(previous, diagnostic) then
+					return
+				end
+			end
+			table.insert(diagnostics, diagnostic)
+		end,
+		isCustom = function(name)
+			return self._factories[name] ~= nil
 		end,
 		theme = self.theme,
 		draw = function(name)
@@ -220,9 +229,14 @@ local function render(self: View)
 end
 
 function View._render(self: View)
-	local ok, issue = pcall(render, self)
+	local diagnostics = if self._runtime.finished then table.clone(self._runtime.frame.errors) else {}
+	local ok, issue = pcall(render, self, diagnostics)
 	if not ok then
-		self.errors:Fire({ { source = "runtime", code = "render-error", message = tostring(issue) } })
+		table.insert(diagnostics, { source = "runtime", code = "render-error", message = tostring(issue) })
+	end
+	if not self._disposed and not Model.equal(self._lastErrors, diagnostics) then
+		self._lastErrors = diagnostics
+		self.errors:Fire(diagnostics)
 	end
 end
 
@@ -295,6 +309,7 @@ function View.mount(parent: any, options: Options?): View
 		_chunks = {},
 		_validated = {},
 		_submitters = {},
+		_lastErrors = {},
 		_disposed = false,
 		_processing = false,
 	}, View)
@@ -314,11 +329,6 @@ function View.mount(parent: any, options: Options?): View
 			self.action:Fire(event)
 			if settings.onAction then
 				settings.onAction(event)
-			end
-		end,
-		onErrors = function(diagnostics)
-			if not self._disposed then
-				self.errors:Fire(diagnostics)
 			end
 		end,
 	})

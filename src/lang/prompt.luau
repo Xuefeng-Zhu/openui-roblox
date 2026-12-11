@@ -525,7 +525,14 @@ end
 function Prompt.generate(library: Library?, options: Object?): string
 	local active = library or LibrarySpec.default()
 	local spec = active.document
-	local settings = table.clone(spec.promptOptions or {})
+	local settings = table.clone(spec)
+	-- The bundled export also uses this key for the built-in signatures.
+	if type(settings.builtinFunctions) ~= "boolean" then
+		settings.builtinFunctions = nil
+	end
+	for name, value in spec.promptOptions or {} do
+		settings[name] = value
+	end
 	for name, value in options or {} do
 		settings[name] = value
 	end

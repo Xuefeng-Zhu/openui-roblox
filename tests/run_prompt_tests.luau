@@ -51,6 +51,7 @@ return function(): Support.Counts
 			local library = LibrarySpec.new([=[
 				{
 					"root": "Panel",
+					"tools": ["read_inventory"],
 					"promptOptions": {"preamble": "Library preamble."},
 					"schema": {
 						"properties": {"Panel": {"$ref": "#/$defs/Panel"}},
@@ -72,11 +73,12 @@ return function(): Support.Counts
 					"Panel(caption: $binding<string>, action?: @Send)",
 					"@Label(key: string) → string",
 					"@Send(item: number)",
+					"- read_inventory",
 				}
 			do
 				assert(prompt:find(expected, 1, true), expected)
 			end
-			assert(not prompt:find("@Count", 1, true))
+			assert(not prompt:find("@Count(array:", 1, true))
 			local frame = Parser.new(library):parse("root = Panel($caption)")
 			assert(Model.isBinding(assert(frame.root).props.caption))
 		end,

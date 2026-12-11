@@ -80,14 +80,23 @@ end
 
 function Model.keys(object: Object): { string }
 	local recorded = order[object]
-	if recorded then
-		return table.clone(recorded)
+	local keys, seen = {}, {}
+	for _, key in recorded or {} do
+		if object[key] ~= nil then
+			table.insert(keys, key)
+			seen[key] = true
+		end
 	end
-	local keys = {}
+	local extra = {}
 	for key in object do
+		if not seen[key] then
+			table.insert(extra, key)
+		end
+	end
+	table.sort(extra)
+	for _, key in extra do
 		table.insert(keys, key)
 	end
-	table.sort(keys)
 	return keys
 end
 

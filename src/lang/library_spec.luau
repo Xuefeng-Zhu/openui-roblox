@@ -84,7 +84,7 @@ local function signature(schema: Object, printed: string, returns: Object?): Sig
 		required[name] = true
 	end
 	for name, rule in properties do
-		if rule["x-openui-binding"] == true then
+		if type(rule) == "table" and rule["x-openui-binding"] == true then
 			bindable[name] = true
 		end
 	end
@@ -160,9 +160,14 @@ function LibrarySpec.new(input: string | Object): Library
 		actions[name] = signature(definition.params or {}, "")
 		unprefixed[name] = true
 	end
+	local root = if Model.isNull(document.root) then nil else document.root
+	assert(
+		root == nil or type(root) == "string" and components[root] ~= nil,
+		"The library root must name a component"
+	)
 	return {
 		document = document,
-		root = document.root,
+		root = root,
 		components = components,
 		functions = functions,
 		actions = actions,

@@ -413,6 +413,28 @@ saving = Mutation("save", {})]=])
 			end,
 		},
 		{
+			name = "LibrarySpec keeps positional key order after table edits",
+			check = function()
+				local library = OpenUI.LibrarySpec.new([=[
+					{"root":"Panel","schema":{"properties":{"Panel":{"properties":{
+						"z":{"type":"string"},"a":{"type":"number"},"obsolete":{"type":"number"}
+					}}}}}
+				]=])
+				local properties = library.document.schema.properties.Panel.properties
+				properties.obsolete = nil
+				properties.added = { type = "boolean" }
+				local updated = OpenUI.LibrarySpec.new(library.document)
+				Support.equal(updated.components.Panel.keys, { "z", "a", "added" }, "Positional properties")
+				local frame = OpenUI.Parser.new(updated):parse('root = Panel("hello", 2, true)')
+				assert(
+					root(frame).props.z == "hello"
+						and root(frame).props.a == 2
+						and root(frame).props.added == true
+				)
+				assert(not pcall(OpenUI.LibrarySpec.new, { root = "Missing" }))
+			end,
+		},
+		{
 			name = "Public API loads the bundled library without a filesystem",
 			check = function()
 				local stream = OpenUI.Parser.new()

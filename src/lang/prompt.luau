@@ -214,6 +214,10 @@ local ACTION_NAV_EXAMPLE = [[Example — simple nav:
 viewBtn = Button("View", @OpenUrl("https://example.com"))
 ```]]
 
+local RUNTIME_TOOL_WORKFLOW = [[## Data Workflow
+
+Tools run in the rendered UI. Generate Query() statements for available read tools and use their declared output shapes for Query defaults. Generate Mutation() statements for writes, and trigger them with @Run from a deliberate button action. Use Query results in components and refresh affected queries after mutations.]]
+
 local function option(settings: Object, key: string, fallback: Model.Value): Model.Value
 	local value = settings[key]
 	return if Model.isNull(value) then fallback else value
@@ -617,7 +621,7 @@ function Prompt.generate(library: Library?, options: Object?): string
 		table.insert(sections, INTERACTIVE_FILTERS)
 	end
 	if toolCalls then
-		table.insert(sections, TOOL_WORKFLOW)
+		table.insert(sections, if settings.runtimeTools then RUNTIME_TOOL_WORKFLOW else TOOL_WORKFLOW)
 	end
 	if #tools > 0 then
 		table.insert(sections, toolSection(tools))

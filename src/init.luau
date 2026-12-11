@@ -3,6 +3,7 @@
 local Actions = require("@self/lang/actions")
 local Errors = require("@self/lang/errors")
 local LibrarySpec = require("@self/lang/library_spec")
+local LLM = require("@self/llm")
 local Model = require("@self/lang/model")
 local Parser = require("@self/lang/parser")
 local Prompt = require("@self/lang/prompt")
@@ -34,6 +35,7 @@ export type ViewOptions = Render.Options
 return table.freeze({
 	Errors = Errors,
 	LibrarySpec = LibrarySpec,
+	LLM = LLM,
 	Parser = Parser,
 	Prompt = Prompt,
 	Runtime = Runtime,

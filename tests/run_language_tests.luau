@@ -1,5 +1,6 @@
 --!strict
 
+local OpenUI = require("../src")
 local Model = require("../src/lang/model")
 local Parser = require("../src/lang/parser")
 local Support = require("./support")
@@ -159,9 +160,9 @@ return function(): Support.Counts
 			end,
 		},
 		{
-			name = "Bundled library loads without a filesystem",
+			name = "Public API loads the bundled library without a filesystem",
 			check = function()
-				local stream = Parser.new()
+				local stream = OpenUI.Parser.new()
 				local names = Model.keys(stream.library.components)
 				assert(#names == 84, "Wrong bundled signature count")
 				local result = stream:parse('root = Card([TextContent("Hello")])')

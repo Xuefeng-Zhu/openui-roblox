@@ -1,11 +1,7 @@
 {
   "name": "OpenUI",
   "tree": {
-    "$path": "src",
-    "library": {
-      "$path": "src/library",
-      "$ignoreUnknownInstances": false
-    }
+    "$path": "src"
   },
   "globIgnorePaths": ["**/openui-library.json"]
 }

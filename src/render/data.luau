@@ -327,7 +327,7 @@ local function tableView(ctx: Context): any
 	for _, column in ctx.props.columns or {} do
 		if Model.isElement(column) and #columns < 16 then
 			table.insert(columns, column)
-			length = math.max(length, #(column.props.data or {}))
+			length = math.max(length, (if Model.isArray(column.props.data) then #column.props.data else 0))
 		end
 	end
 	for index = 0, math.min(length, 100) do
@@ -340,7 +340,8 @@ local function tableView(ctx: Context): any
 			ctx.part(cellKey .. "_flex", "UIFlexItem", { FlexMode = ctx.env.Enum.UIFlexMode.Fill }, cell)
 			local value = if index == 0
 				then descriptor.props.label or descriptor.props.header
-				else (descriptor.props.data or {})[index]
+				elseif Model.isArray(descriptor.props.data) then descriptor.props.data[index]
+				else nil
 			if Model.isElement(value) then
 				ctx.mount("cell_" .. index .. "_" .. descriptor.id, value, cell)
 			else
@@ -440,7 +441,7 @@ mapping.EditableTable = editableTable
 mapping.Col = function(ctx)
 	local root = panel(ctx)
 	UI.text(ctx, "Header", root, ctx.props.label or ctx.props.header)
-	for index, item in ctx.props.data or {} do
+	for index, item in if Model.isArray(ctx.props.data) then ctx.props.data else {} do
 		if index > 100 then
 			break
 		end

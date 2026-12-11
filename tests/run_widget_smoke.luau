@@ -1,0 +1,106 @@
+--!strict
+
+local OpenUI = require("../src")
+local LibrarySpec = require("../src/lang/library_spec")
+local Model = require("../src/lang/model")
+local Json = require("../src/lang/json")
+local Mock = require("./mock/roblox")
+local Support = require("./support")
+
+local library = LibrarySpec.default()
+local component: (string, number) -> string
+local function sample(schema: Model.Object, depth: number): string
+	local ref = LibrarySpec.refName(schema)
+	if ref == "ActionExpression" then
+		return 'Action([@ToAssistant("Continue")])'
+	end
+	if ref and library.components[ref] then
+		return component(ref, depth + 1)
+	end
+	if ref and library.definitions[ref] then
+		return sample(library.definitions[ref], depth + 1)
+	end
+	local alternatives = LibrarySpec.alternatives(schema)
+	if alternatives then
+		return sample(alternatives[1], depth + 1)
+	end
+	if schema.enum then
+		return Json.encode(schema.enum[1])
+	end
+	if schema.const then
+		return Json.encode(schema.const)
+	end
+	local kind = if type(schema.type) == "table" then schema.type[1] else schema.type
+	if kind == "string" then
+		return '"Sample"'
+	end
+	if kind == "boolean" then
+		return "true"
+	end
+	if kind == "number" or kind == "integer" then
+		return "12"
+	end
+	if kind == "array" then
+		if depth >= 4 or not schema.items then
+			return "[]"
+		end
+		local item = sample(schema.items, depth + 1)
+		return "[" .. table.concat(table.create(math.max(1, schema.minItems or 0), item), ", ") .. "]"
+	end
+	if kind == "object" then
+		local properties = {}
+		for _, key in schema.required or {} do
+			table.insert(properties, Json.encode(key) .. ": " .. sample(schema.properties[key], depth + 1))
+		end
+		return "{" .. table.concat(properties, ", ") .. "}"
+	end
+	return '"Sample"'
+end
+
+component = function(name, depth)
+	local signature = library.components[name]
+	local arguments, limit = {}, 0
+	for index, key in signature.keys do
+		if signature.required[key] then
+			limit = index
+		end
+	end
+	for index = 1, limit do
+		local key = signature.keys[index]
+		table.insert(
+			arguments,
+			if signature.required[key]
+				then (if name == "Col" and key == "data"
+					then '["Sample"]'
+					else sample(signature.properties[key], depth))
+				else "null"
+		)
+	end
+	return name .. "(" .. table.concat(arguments, ", ") .. ")"
+end
+
+return function(): Support.Counts
+	local cases = {}
+	for _, name in Model.keys(library.components) do
+		table.insert(cases, {
+			name = name,
+			check = function()
+				local env = Mock.new()
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env, library = library })
+				local errors = {}
+				view.errors:Connect(function(diagnostics)
+					for _, diagnostic in diagnostics do
+						table.insert(errors, diagnostic.message)
+					end
+				end)
+				local source = "root = Stack([widget])\nwidget = " .. component(name, 0)
+				view:setResponse(source)
+				assert(#errors == 0, source .. "\n" .. table.concat(errors, "\n"))
+				assert(view:instanceFor("widget"), "Missing " .. source)
+				assert(view:instanceFor("widget"):GetAttribute("OpenUIComponent") == name)
+				view:destroy()
+			end,
+		})
+	end
+	return Support.run("Bundled native widgets", cases)
+end

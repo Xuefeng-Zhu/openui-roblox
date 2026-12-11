@@ -13,6 +13,8 @@ local suites = {
 	require("./run_prompt_tests"),
 	require("./run_mock_tests"),
 	require("./run_render_tests"),
+	require("./run_widget_smoke"),
+	require("./run_integrations"),
 }
 local failed = false
 for _, run in suites do
@@ -24,3 +26,5 @@ if failed then
 end
 
 require("./bench_stream")()
+
+require("./bench_render")()

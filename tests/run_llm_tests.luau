@@ -209,6 +209,7 @@ return function(): Support.Counts
 			check = function()
 				local host, requests = buffered({
 					response("private provider text", 503),
+					response(body("Sorry, no view is available.")),
 					response(
 						event('root = TextContent("Partial")') .. 'data: {"error":{"message":"private"}}\n\n'
 					),
@@ -219,12 +220,14 @@ return function(): Support.Counts
 				assert(chat.errorBanner.Visible and chat.retryButton.Visible)
 				assert(not chat.errorLabel.Text:find("private"))
 				Mock.click(chat.retryButton)
+				assert(chat.errorLabel.Text:find("renderable OpenUI view", 1, true))
+				Mock.click(chat.retryButton)
 				local view = chat.views[1].view
 				assert(chat.errorBanner.Visible and view:instanceFor("root").Text == "Partial")
 				Mock.click(chat.retryButton)
 				assert(not chat.errorBanner.Visible and view:instanceFor("root").Text == "Recovered")
-				assert(#chat.views == 1 and #chat.rows == 2 and #requests == 3)
-				assert(#Json.decode(requests[3].Body).messages == 2)
+				assert(#chat.views == 1 and #chat.rows == 2 and #requests == 4)
+				assert(#Json.decode(requests[4].Body).messages == 2)
 				chat:destroy()
 				host.server:destroy()
 			end,
@@ -263,7 +266,10 @@ return function(): Support.Counts
 				local env
 				local player = {}
 				local host = Harness.new({
-					mode = "offline",
+					mode = "buffered",
+					getApiKey = function()
+						error("Studio secret is unavailable")
+					end,
 					interval = 0,
 					replay = function()
 						return {

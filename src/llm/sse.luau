@@ -1,6 +1,7 @@
 --!strict
 
 local Json = require("../lang/json")
+local Model = require("../lang/model")
 
 local SSE = {}
 SSE.__index = SSE
@@ -55,7 +56,7 @@ local function dispatch(self: Decoder, events: { Event })
 	if not ok or type(payload) ~= "table" then
 		terminal(self, events, "invalid_stream", "Invalid Chat Completions event.")
 		return
-	elseif payload.error ~= nil then
+	elseif not Model.isNull(payload.error) then
 		local providerError = payload.error
 		local message = if type(providerError) == "table" then providerError.message else providerError
 		terminal(

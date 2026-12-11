@@ -261,6 +261,12 @@ local function runChat(self: Server, player: any, state: PlayerState, id: string
 				reject("response_too_large", "The edited view exceeded the byte limit.")
 				return
 			end
+			local validation = Parser.new(self.request.library)
+			validation:pushProgram(program)
+			if not validation:finishProgram().entry then
+				reject("invalid_response", "The model did not return a renderable OpenUI view.")
+				return
+			end
 			state.history:commit(user, source, current ~= nil)
 			state.programs[id] = program
 			if payload.edit then

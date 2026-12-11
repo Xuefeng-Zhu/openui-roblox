@@ -128,7 +128,10 @@ function State.validate(self: State, scope: string?): { [string]: string }
 	local failures = {}
 	for field in self.fields do
 		if field.scope == scope then
-			failures[field.name] = Validation.check(self:readField(field), field.rules)
+			local failure = Validation.check(self:readField(field), field.rules)
+			if failure then
+				failures[field.name] = failure
+			end
 		end
 	end
 	return failures

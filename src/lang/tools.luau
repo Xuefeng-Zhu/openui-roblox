@@ -277,7 +277,7 @@ local function start(
 	if self.options.scheduler then
 		self.options.scheduler.spawn(fetch)
 	else
-		fetch()
+		coroutine.wrap(fetch)()
 	end
 end
 
@@ -357,6 +357,9 @@ function Tools.run(self: Tools, name: string): boolean
 	local generation = mutation.generation
 	mutation.value, mutation.error = idle("loading"), nil
 	self.changed()
+	if not self.active or self.mutations[name] ~= mutation or mutation.generation ~= generation then
+		return false
+	end
 	local value, problem = invoke(self.options, statement, tool, args)
 	if not self.active or self.mutations[name] ~= mutation or mutation.generation ~= generation then
 		return false

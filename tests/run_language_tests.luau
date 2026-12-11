@@ -219,6 +219,122 @@ $draft = "saved"]]
 			end,
 		},
 		{
+			name = "Yielding queries are independent and discard stale results",
+			check = function()
+				local pending: thread? = nil
+				local calls = {}
+				local runtime = OpenUI.Runtime.new({
+					library = Support.library,
+					tools = {
+						provider = {
+							search = function(args: Model.Object): string
+								table.insert(calls, args.term)
+								if args.term == "old" then
+									pending = coroutine.running()
+									coroutine.yield()
+								end
+								return args.term
+							end,
+							other = function(): string
+								table.insert(calls, "other")
+								return "ready"
+							end,
+						},
+					},
+				})
+				local source = [=[root = Stack([Text(results), Text(side)])
+$term = "old"
+results = Query("search", {term: $term}, "waiting")
+side = Query("other", {}, "waiting")]=]
+				runtime:push(source)
+				assert(#calls == 0)
+				runtime:finish()
+				Support.equal(calls, { "old", "other" }, "Independent query starts")
+				assert(root(runtime.frame).props.children[2].props.text == "ready")
+				assert(assert(runtime:toolStatus("results")).__openui_loading)
+				runtime:set("$term", "new")
+				assert(root(runtime.frame).props.children[1].props.text == "new")
+				assert(coroutine.resume(assert(pending)))
+				assert(root(runtime.frame).props.children[1].props.text == "new")
+			end,
+		},
+		{
+			name = "Yielding mutation rejects duplicates and stops the failed action",
+			check = function()
+				local pending: thread? = nil
+				local calls, events = 0, {}
+				local runtime = OpenUI.Runtime.new({
+					library = Support.library,
+					onEvent = function(event)
+						table.insert(events, event)
+					end,
+					tools = {
+						provider = {
+							save = function()
+								calls += 1
+								pending = coroutine.running()
+								coroutine.yield()
+								error("Offline")
+							end,
+						},
+					},
+				})
+				local response = runtime:mount([=[root = Stack([Button("Save", plan), Text(saving.status)])
+plan = Action([@Run(saving), @ToAssistant("Saved")])
+saving = Mutation("save", {})]=])
+				local action = root(response).props.children[1].props.action
+				local completed: boolean? = nil
+				coroutine.wrap(function()
+					completed = runtime:press(action, "Save")
+				end)()
+				assert(root(runtime.frame).props.children[2].props.text == "loading")
+				assert(not runtime:press(action, "Save"))
+				assert(coroutine.resume(assert(pending)))
+				assert(completed == false and calls == 1 and #events == 0)
+				assert(root(runtime.frame).props.children[2].props.text == "error")
+				assert(runtime.frame.errors[1].code == "tool-error")
+			end,
+		},
+		{
+			name = "A frame callback can write state without losing the newer frame",
+			check = function()
+				local runtime: OpenUI.Runtime
+				runtime = OpenUI.Runtime.new({
+					library = Support.library,
+					onFrame = function(frame)
+						if frame.state["$title"] == "default" then
+							runtime:set("$title", "written")
+						end
+					end,
+				})
+				local frame = runtime:mount('root = Text($title)\n$title = "default"')
+				assert(root(frame).props.text == "written" and root(runtime.frame).props.text == "written")
+			end,
+		},
+		{
+			name = "An invalid field blocks submit even when a valid field shares its name",
+			check = function()
+				local runtime = OpenUI.Runtime.new({ library = Support.library })
+				runtime:mount('root = Button("Save")')
+				runtime:registerField({
+					name = "name",
+					scope = "form",
+					initial = "",
+					rules = { required = true },
+					componentType = "input",
+				})
+				runtime:registerField({
+					name = "name",
+					scope = "form",
+					initial = "Ready",
+					rules = {},
+					componentType = "input",
+				})
+				local completed, failures = runtime:press(nil, "Save", "form", true)
+				assert(not completed and assert(failures).name ~= nil)
+			end,
+		},
+		{
 			name = "Public API loads the bundled library without a filesystem",
 			check = function()
 				local stream = OpenUI.Parser.new()

@@ -69,18 +69,19 @@ local function publish(self: Runtime): Result
 		if self.finished then self.tools:values() else nil,
 		if self.finished then self.tools:errors() else nil
 	)
+	local previous = self.frame
+	self.frame = frame
 	if self.options.onFrame then
 		local success, problem = pcall(self.options.onFrame, frame)
-		if not success then
-			frame.root = self.frame.root
+		if self.frame == frame and not success then
+			frame.root = previous.root
 			table.insert(frame.errors, Errors.new("runtime", "render-error", tostring(problem), frame.entry))
 		end
 	end
-	self.frame = frame
-	if self.finished then
+	if self.frame == frame and self.finished then
 		notifyErrors(self, frame.errors)
 	end
-	return frame
+	return self.frame
 end
 
 function Runtime.new(options: Options?): Runtime

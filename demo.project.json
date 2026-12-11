@@ -1,0 +1,15 @@
+{
+  "name": "OpenUIDemo",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "OpenUI": { "$path": "src" }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "OpenUIDemo": { "$path": "examples/studio-demo/OpenUIDemo.client.luau" }
+      }
+    }
+  },
+  "globIgnorePaths": ["**/openui-library.json"]
+}

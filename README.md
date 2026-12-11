@@ -95,15 +95,15 @@ The preview tool writes self-contained HTML under `out/preview`. The screenshots
 
 ## Live Studio chat demo
 
-To turn on live chat, enable **Allow HTTP Requests** under **File → Experience Settings → Security**, and set the server secret `OPENUI_API_KEY` for your provider's domain. Use a Studio local secret for local play or the experience Secrets Store for a hosted experience. The server script defaults to Nebius and `Qwen/Qwen3-30B-A3B-Instruct-2507`. Set its string attributes `BaseURL` and `Model` to choose another OpenAI-compatible provider. [Roblox HTTP setup](https://create.roblox.com/docs/cloud-services/http-service) · [Roblox Secrets Store](https://create.roblox.com/docs/cloud-services/secrets)
+1. Run the Python relay with Python 3.10 or later, or use the container with `tools/` as the build context and `relay.Dockerfile` as the Dockerfile. Set `OPENUI_RELAY_TOKEN` to a private shared token and `OPENUI_API_KEY` (or `NEBIUS_API_KEY`) to the upstream key. The relay uses the Python standard library and listens on port 8788. The script binds to loopback by default and the container binds to all interfaces. Run it behind an HTTPS reverse proxy accessible to Roblox. Set `OPENUI_RELAY_UPSTREAM` to change the default Nebius provider URL. [Python relay](tools/stream_relay.py) · [Relay Dockerfile](tools/relay.Dockerfile)
+2. In Studio, enable **Allow HTTP Requests** under **File → Experience Settings → Security**. Under **ServerScriptService → OpenUIDemo**, set the preconfigured `RelayURL` string attribute to your relay's HTTPS URL. The default model is `Qwen/Qwen3-30B-A3B-Instruct-2507`. Edit the `Model` attribute for other models.
+3. Add `OPENUI_RELAY_TOKEN` as a Studio local secret for local play or an experience secret for a hosted experience. Scope it to the relay domain. Press **Play** and look for **LIVE · INCREMENTAL STREAMING** in the panel. [Roblox HTTP setup](https://create.roblox.com/docs/cloud-services/http-service) · [Roblox Secrets Store](https://create.roblox.com/docs/cloud-services/secrets)
 
 | Panel label | Delivery |
 | --- | --- |
-| **OFFLINE REPLAY** | Replays checked-in answer deltas. The demo uses this mode when its server secret is unavailable. |
-| **LIVE · BUFFERED PLAYBACK** | The demo's default live mode. `RequestAsync` waits for the entire SSE body, and the server then sends the deltas at a paced interval. |
-| **LIVE · INCREMENTAL STREAMING** | The server long-polls a relay that streams from the provider. The game can receive and render deltas while the upstream response is still running. |
-
-For incremental Studio mode, run [the relay](tools/stream_relay.py) behind an HTTPS endpoint accessible to the Roblox server. The relay needs Python with `requests`, the upstream `OPENUI_API_KEY` or `NEBIUS_API_KEY`, and a separate `OPENUI_RELAY_TOKEN`. Set the demo server script's `Transport` attribute to `incremental` and `BaseURL` to the relay base URL. In Studio, set `OPENUI_RELAY_TOKEN` as a secret for the relay host. Set `OPENUI_RELAY_UPSTREAM` in the relay process to change its provider URL. The relay binds to loopback by default. Allow for Roblox's HTTP request budget when choosing concurrent stream and polling limits.
+| **OFFLINE REPLAY** | Replays checked-in answer deltas. The demo uses this mode when its live endpoint or server secret is unavailable. |
+| **LIVE · INCREMENTAL STREAMING** | Default with `RelayURL`. The server long-polls a relay that reads provider SSE as it arrives, so the game can render while the upstream request is still running. |
+| **LIVE · BUFFERED PLAYBACK** | Set `Transport` to `buffered`, set `BaseURL` to the provider URL, and add `OPENUI_API_KEY` scoped to the provider domain. `RequestAsync` waits for the entire SSE body, then the server plays back its deltas. |
 
 The relay accepts authenticated `POST /streams` with a Chat Completions request and returns a stream ID. `GET /streams/{id}?from=0` long-polls for UTF-8 SSE text fragments and returns `chunks`, the next `next` cursor, `done`, and an optional error code. The cursor counts fragments, so retrying a poll with the same cursor can reread them. `DELETE /streams/{id}` releases the buffer and asks the upstream worker to stop. The Stop button immediately keeps the current UI on screen and discards later chunks. In buffered mode an already-running `RequestAsync` can finish in the background. In incremental mode the server releases the relay stream after any outstanding poll returns.
 
@@ -119,11 +119,10 @@ local remotes = OpenUI.ChatRemotes.create(storage)
 
 OpenUI.OpenUIServer.start({
     remotes = remotes,
-    mode = "buffered",
-    baseURL = "https://api.tokenfactory.nebius.com/v1",
+    relayURL = "https://your-relay.example.com",
     model = "Qwen/Qwen3-30B-A3B-Instruct-2507",
     getApiKey = function()
-        return HttpService:GetSecret("OPENUI_API_KEY")
+        return HttpService:GetSecret("OPENUI_RELAY_TOKEN")
     end,
 })
 ```
@@ -145,6 +144,12 @@ Chat streams a new view progressively. Follow-up turns use **Edit last** by defa
 Register custom components in both the server Script and LocalScript before starting or mounting. The server generates its prompt from the active library and the `tools` registry. Each registry entry provides a `kind` of `query` or `mutation`, input and output schemas, and a `run(player, args)` handler. The handler should validate arguments and authorize the Roblox player before performing game operations. The demo validates the item name and stock server-side. Queries and mutations run when the client runtime evaluates `Query()` and `Mutation()`. [Demo registry](examples/studio-demo/DemoTools.luau)
 
 ### Verify live capture
+
+Run the portable loopback check with Python and Lune. It starts a local upstream and the shipped relay with test credentials. The upstream sends its second event only after the Lune client confirms the first text is visible in the mock GUI.
+
+```sh
+python -B tests/loopback_stream.py
+```
 
 Start the relay locally and run the manual Lune smoke test in another shell with the same relay token. `OPENUI_BASE_URL` defaults to `http://127.0.0.1:8788`. The relay uses the provider key, and Lune sends the relay token.
 

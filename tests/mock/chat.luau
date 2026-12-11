@@ -50,7 +50,8 @@ function Harness.new(options: any)
 	end
 	local players = { PlayerRemoving = Signal.new() }
 	local settings = table.clone(options)
-	settings.remotes, settings.scheduler, settings.players = replicated, env.task, players
+	settings.remotes, settings.players = replicated, players
+	settings.scheduler = settings.scheduler or env.task
 	settings.clock = function()
 		return now
 	end

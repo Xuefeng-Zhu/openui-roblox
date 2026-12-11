@@ -27,6 +27,7 @@ export type Options = {
 	clock: (() -> number)?,
 	mode: ("buffered" | "incremental" | "offline")?,
 	baseURL: string?,
+	relayURL: string?,
 	model: string?,
 	library: any?,
 	getApiKey: (() -> any)?,
@@ -365,7 +366,8 @@ local function removePlayer(self: Server, player: any)
 end
 
 function Server.start(settings: Options): Server
-	local mode = settings.mode or "buffered"
+	local mode = settings.mode or (if settings.relayURL then "incremental" else "buffered")
+	local url = if mode == "incremental" then settings.relayURL or settings.baseURL else settings.baseURL
 	local authorization
 	if mode ~= "offline" and settings.getApiKey then
 		local ok, key = pcall(settings.getApiKey)
@@ -381,7 +383,7 @@ function Server.start(settings: Options): Server
 		assert(settings.replay, "Configure a server API key or an offline replay")
 		mode = "offline"
 	end
-	assert(mode == "offline" or (settings.baseURL and settings.model), "Configure the provider URL and model")
+	assert(mode == "offline" or (url and settings.model), "Configure the live endpoint and model")
 	local scheduler = settings.scheduler or task
 	local descriptions = {}
 	for _, name in Model.keys(settings.tools or {}) do
@@ -414,7 +416,7 @@ function Server.start(settings: Options): Server
 		transport = {
 			http = if mode == "offline" then nil else settings.httpService or game:GetService("HttpService"),
 			mode = mode,
-			baseURL = settings.baseURL or "",
+			baseURL = url or "",
 			authorization = authorization,
 			wait = scheduler.wait,
 			spawn = scheduler.spawn,

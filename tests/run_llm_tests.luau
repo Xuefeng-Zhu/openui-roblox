@@ -33,6 +33,7 @@ local function buffered(replies: { any }, options: any?): (any, { any })
 		return if type(nextReply) == "function" then nextReply() else nextReply
 	end
 	local settings = table.clone(options or {})
+	settings.mode = "buffered"
 	settings.httpService = http
 	settings.baseURL, settings.model = "https://provider.invalid/v1", "test-model"
 	settings.getApiKey = function()
@@ -156,7 +157,7 @@ return function(): Support.Counts
 			end,
 		},
 		{
-			name = "incremental relay yields a mounted root before EOF and deletes the relay stream",
+			name = "default relay displays the first text before the second upstream event",
 			check = function()
 				local polls, deleted = 0, false
 				local env
@@ -171,23 +172,26 @@ return function(): Support.Counts
 					end
 					polls += 1
 					if polls == 1 then
+						assert(spec.Url == "https://relay.invalid/streams/relay_1?from=0")
 						return response(Json.encode({
-							chunks = { event("root = Stack([note])\n") },
+							chunks = {
+								event('root = Stack([first, second])\nfirst = TextContent("Online")\n'),
+							},
 							next = 1,
 							done = false,
 						}))
 					end
+					assert(spec.Url == "https://relay.invalid/streams/relay_1?from=1")
 					env.task.wait(0.1)
 					return response(Json.encode({
-						chunks = { body('note = TextContent("Online")') },
+						chunks = { body('second = TextContent("Ready")') },
 						next = 2,
 						done = true,
 					}))
 				end
 				local host = Harness.new({
-					mode = "incremental",
 					model = "mock",
-					baseURL = "https://relay.invalid",
+					relayURL = "https://relay.invalid",
 					httpService = http,
 					allowUnauthenticated = true,
 					pollInterval = 0.02,
@@ -196,10 +200,16 @@ return function(): Support.Counts
 				local chat = host:client()
 				assert(chat:send("Show the status"))
 				host:tick()
-				assert(chat.active and chat.views[1].view:instanceFor("root") and not deleted)
+				local view = chat.views[1].view
+				local first = view:instanceFor("first")
+				assert(chat.modeLabel.Text == "LIVE · INCREMENTAL STREAMING")
+				assert(
+					chat.active and first.Text == "Online" and first.Visible and first.Parent and not deleted
+				)
+				assert(view:instanceFor("second") == nil)
 				host:tick(0.2)
 				assert(chat.active == nil and deleted and polls == 2)
-				assert(chat.views[1].view:instanceFor("note").Text == "Online")
+				assert(view:instanceFor("second").Text == "Ready" and view:instanceFor("first") == first)
 				chat:destroy()
 				host.server:destroy()
 			end,

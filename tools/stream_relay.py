@@ -8,15 +8,22 @@ import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.client import HTTPException
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
-
-import requests
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 MAX_INPUT = 256 * 1024
 MAX_OUTPUT = 2 * 1024 * 1024
 MAX_ACTIVE = 16
 LIFETIME = 120
 STREAM_PATH = re.compile(r"/streams/([0-9a-f]{32})")
+
+
+class NoRedirects(HTTPRedirectHandler):
+    # Never send the provider key to a redirect target.
+    def redirect_request(self, *args, **kwargs):
+        return None
 
 
 class Stream:
@@ -103,18 +110,15 @@ class Relay(ThreadingHTTPServer):
             "Authorization": "Bearer " + self.api_key,
             "Accept": "text/event-stream",
             "Accept-Encoding": "identity",
+            "Content-Type": "application/json",
         }
+        request = Request(self.upstream, data=json.dumps(payload).encode(), headers=headers)
         try:
-            with requests.post(self.upstream, json=payload, headers=headers, stream=True, timeout=(10, 20)) as response:
-                if not response.ok:
-                    error = {401: "authentication", 403: "authentication", 429: "rate_limit"}.get(
-                        response.status_code, "upstream_error"
-                    )
-                    stream.finish(error)
-                    return
+            with build_opener(NoRedirects()).open(request, timeout=20) as response:
                 decoder = codecs.getincrementaldecoder("utf-8")()
                 total = 0
-                for raw in response.iter_content(chunk_size=2048):
+                # read() can wait to fill the entire buffer. read1() yields available bytes.
+                while raw := response.read1(2048):
                     total += len(raw)
                     if total > MAX_OUTPUT:
                         stream.finish("response_too_large")
@@ -128,7 +132,12 @@ class Relay(ThreadingHTTPServer):
                 tail = decoder.decode(b"", final=True)
                 if tail:
                     stream.append(tail)
-        except (requests.RequestException, UnicodeError):
+        except HTTPError as error:
+            error.close()
+            stream.finish({401: "authentication", 403: "authentication", 429: "rate_limit"}.get(
+                error.code, "upstream_error"
+            ))
+        except (URLError, HTTPException, OSError, ValueError, UnicodeError):
             stream.finish("upstream_error")
         finally:
             stream.finish()

@@ -11,7 +11,10 @@ local tools, removePlayer = require(modules:WaitForChild("DemoTools")).create()
 require(modules:WaitForChild("InventorySlot"))(OpenUI)
 Players.PlayerRemoving:Connect(removePlayer)
 
-local mode = if script:GetAttribute("Transport") == "incremental" then "incremental" else "buffered"
+local transport = script:GetAttribute("Transport")
+local relayURL = script:GetAttribute("RelayURL")
+local buffered = transport == "buffered"
+local hasRelay = type(relayURL) == "string" and relayURL ~= ""
 local function replay(text: string, current: string?): { string }?
 	local request = text:lower()
 	if current then
@@ -43,11 +46,12 @@ OpenUI.OpenUIServer.start({
 	remotes = remotes,
 	httpService = HttpService,
 	players = Players,
-	mode = mode,
+	mode = if buffered then "buffered" elseif hasRelay then nil else "offline",
+	relayURL = if hasRelay then relayURL else nil,
 	baseURL = script:GetAttribute("BaseURL") or "https://api.tokenfactory.nebius.com/v1",
 	model = script:GetAttribute("Model") or "Qwen/Qwen3-30B-A3B-Instruct-2507",
 	getApiKey = function()
-		return HttpService:GetSecret(if mode == "incremental" then "OPENUI_RELAY_TOKEN" else "OPENUI_API_KEY")
+		return HttpService:GetSecret(if buffered then "OPENUI_API_KEY" else "OPENUI_RELAY_TOKEN")
 	end,
 	maxTokens = 1600,
 	tools = tools,

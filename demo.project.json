@@ -12,7 +12,17 @@
       }
     },
     "ServerScriptService": {
-      "OpenUIDemo": { "$path": "examples/studio-demo/OpenUIDemo.server.luau" }
+      "OpenUIDemo": {
+        "$path": "examples/studio-demo/OpenUIDemo.server.luau",
+        "$properties": {
+          "Attributes": {
+            "Transport": { "String": "incremental" },
+            "RelayURL": { "String": "" },
+            "BaseURL": { "String": "https://api.tokenfactory.nebius.com/v1" },
+            "Model": { "String": "Qwen/Qwen3-30B-A3B-Instruct-2507" }
+          }
+        }
+      }
     },
     "StarterPlayer": {
       "StarterPlayerScripts": {

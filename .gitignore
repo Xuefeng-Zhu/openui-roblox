@@ -1,0 +1,11 @@
+run*.out
+GAP_REVIEW.md
+PROMPT*.md
+PHASE*_SUMMARY.md
+*.mp4
+/build/
+*.rbxl
+*.rbxlx
+*.rbxm
+/out/
+node_modules/

@@ -16,3 +16,5 @@ end
 if failed then
 	process.exit(1)
 end
+
+require("./bench_stream")()

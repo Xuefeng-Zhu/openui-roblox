@@ -1,6 +1,7 @@
 --!strict
 
 local OpenUI = require("../src")
+local Json = require("../src/lang/json")
 local Model = require("../src/lang/model")
 local Parser = require("../src/lang/parser")
 local Support = require("./support")
@@ -206,6 +207,55 @@ return function(): Support.Counts
 					assert(index == value)
 				end
 				assert(#sorted == 80)
+			end,
+		},
+		{
+			name = "Sort matches en-US localeCompare for Greek case and canonical accents",
+			check = function()
+				-- Node's en-US localeCompare gives equal weights to the composed and decomposed spellings.
+				local latin = { "É", "E\u{301}", "é", "e\u{301}", "E", "e", "è", "ê", "ë", "Z" }
+				local cases = {
+					{
+						input = { "Ω", "ω", "Σ", "ς", "σ", "Β", "β", "Ά", "α", "Α", "ά" },
+						expected = { "α", "Α", "ά", "Ά", "β", "Β", "σ", "Σ", "ς", "ω", "Ω" },
+					},
+					{
+						input = latin,
+						expected = { "e", "E", "é", "e\u{301}", "É", "E\u{301}", "è", "ê", "ë", "Z" },
+					},
+					{
+						input = latin,
+						direction = "desc",
+						expected = { "Z", "ë", "ê", "è", "É", "E\u{301}", "é", "e\u{301}", "E", "e" },
+					},
+					{
+						input = { "ΐ", "Ϊ", "ι\u{308}\u{301}", "ϊ", "Ι\u{308}", "Ί", "ί", "Ι", "ι" },
+						expected = {
+							"ι",
+							"Ι",
+							"ί",
+							"Ί",
+							"ϊ",
+							"Ϊ",
+							"Ι\u{308}",
+							"ΐ",
+							"ι\u{308}\u{301}",
+						},
+					},
+					{
+						input = { "áa", "aà", "ÀA", "aa", "aü", "a\u{308}a", "Aa", "aá" },
+						expected = { "aa", "Aa", "aá", "aà", "áa", "ÀA", "a\u{308}a", "aü" },
+					},
+				}
+				for _, case in cases do
+					local source = string.format(
+						'root = Stack([Table([Col("sort", @Sort(%s, "", "%s"))])])',
+						Json.encode(case.input),
+						case.direction or "asc"
+					)
+					local data = root(parser():parse(source)).props.children[1].props.columns[1].props.data
+					Support.equal(data, case.expected, source)
+				end
 			end,
 		},
 		{

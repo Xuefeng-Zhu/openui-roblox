@@ -290,54 +290,107 @@ end
 
 local comparisons = { ["=="] = true, ["!="] = true, [">"] = true, ["<"] = true, [">="] = true, ["<="] = true }
 
--- Match the Godot port's common Latin weights where Luau has no locale API.
-local accents: { [string]: string } = {
-	["à"] = "a1",
-	["á"] = "a2",
-	["â"] = "a3",
-	["ã"] = "a4",
-	["ä"] = "a5",
-	["å"] = "a6",
-	["ç"] = "c1",
-	["è"] = "e1",
-	["é"] = "e2",
-	["ê"] = "e3",
-	["ë"] = "e5",
-	["ì"] = "i1",
-	["í"] = "i2",
-	["î"] = "i3",
-	["ï"] = "i5",
-	["ñ"] = "n4",
-	["ò"] = "o1",
-	["ó"] = "o2",
-	["ô"] = "o3",
-	["õ"] = "o4",
-	["ö"] = "o5",
-	["ø"] = "o6",
-	["ù"] = "u1",
-	["ú"] = "u2",
-	["û"] = "u3",
-	["ü"] = "u5",
-	["ý"] = "y2",
-	["ÿ"] = "y5",
-}
-local lowerLatin: { [string]: string } = { ["Ÿ"] = "ÿ" }
-for point = 0xC0, 0xDE do
-	if point ~= 0xD7 then
-		lowerLatin[utf8.char(point)] = utf8.char(point + 0x20)
-	end
+-- Use en-US weights for common Latin and Greek text. Luau has no locale collation API.
+local markWeights: { [string]: string } = {}
+for rank, mark in
+	{
+		"\u{301}", -- acute
+		"\u{300}", -- grave
+		"\u{302}", -- circumflex
+		"\u{30A}", -- ring above
+		"\u{308}", -- diaeresis
+		"\u{303}", -- tilde
+		"\u{327}", -- cedilla
+		"\u{338}", -- stroke overlay
+	}
+do
+	markWeights[mark] = string.char(rank)
 end
 
-local function collationKey(value: string): (string, string, string)
-	local letters, marks, casing = {}, {}, {}
-	for character in value:gmatch(".[\128-\191]*") do
-		local lower = lowerLatin[character] or character:lower()
-		local weight = accents[lower]
-		table.insert(letters, if weight then weight:sub(1, 1) else lower)
-		table.insert(marks, if weight then weight:sub(2) else "0")
-		table.insert(casing, if lower == character then "0" else "1")
+local accents: { [string]: string } = {
+	["à"] = "a\u{300}",
+	["á"] = "a\u{301}",
+	["â"] = "a\u{302}",
+	["ã"] = "a\u{303}",
+	["ä"] = "a\u{308}",
+	["å"] = "a\u{30A}",
+	["ç"] = "c\u{327}",
+	["è"] = "e\u{300}",
+	["é"] = "e\u{301}",
+	["ê"] = "e\u{302}",
+	["ë"] = "e\u{308}",
+	["ì"] = "i\u{300}",
+	["í"] = "i\u{301}",
+	["î"] = "i\u{302}",
+	["ï"] = "i\u{308}",
+	["ñ"] = "n\u{303}",
+	["ò"] = "o\u{300}",
+	["ó"] = "o\u{301}",
+	["ô"] = "o\u{302}",
+	["õ"] = "o\u{303}",
+	["ö"] = "o\u{308}",
+	["ø"] = "o\u{338}",
+	["ù"] = "u\u{300}",
+	["ú"] = "u\u{301}",
+	["û"] = "u\u{302}",
+	["ü"] = "u\u{308}",
+	["ý"] = "y\u{301}",
+	["ÿ"] = "y\u{308}",
+	["ά"] = "α\u{301}",
+	["έ"] = "ε\u{301}",
+	["ή"] = "η\u{301}",
+	["ί"] = "ι\u{301}",
+	["ό"] = "ο\u{301}",
+	["ύ"] = "υ\u{301}",
+	["ώ"] = "ω\u{301}",
+	["ϊ"] = "ι\u{308}",
+	["ϋ"] = "υ\u{308}",
+	["ΐ"] = "ι\u{308}\u{301}",
+	["ΰ"] = "υ\u{308}\u{301}",
+}
+local lowercase: { [string]: string } = {
+	["Ÿ"] = "ÿ",
+	["Ά"] = "ά",
+	["Έ"] = "έ",
+	["Ή"] = "ή",
+	["Ί"] = "ί",
+	["Ό"] = "ό",
+	["Ύ"] = "ύ",
+	["Ώ"] = "ώ",
+}
+local function addCasePairs(first: number, last: number)
+	for point = first, last do
+		lowercase[utf8.char(point)] = utf8.char(point + 0x20)
 	end
-	return table.concat(letters), table.concat(marks), table.concat(casing)
+end
+addCasePairs(0xC0, 0xD6) -- À–Ö
+addCasePairs(0xD8, 0xDE) -- Ø–Þ
+addCasePairs(0x391, 0x3A1) -- Α–Ρ
+addCasePairs(0x3A3, 0x3AB) -- Σ–Ϋ
+
+local function collationKey(value: string): (string, string, string)
+	local letters, marks, casing = {}, { "" }, {}
+	for character in value:gmatch(utf8.charpattern) do
+		local weight = markWeights[character]
+		if weight then
+			marks[#marks] ..= weight
+		else
+			local lower = lowercase[character] or character:lower()
+			local letter, weights = lower, ""
+			local decomposed = accents[lower]
+			if decomposed then
+				letter = decomposed:match(utf8.charpattern) :: string
+				for mark in decomposed:sub(#letter + 1):gmatch(utf8.charpattern) do
+					weights ..= markWeights[mark]
+				end
+			end
+			table.insert(letters, if letter == "ς" then "σ" else letter)
+			table.insert(casing, if letter == "ς" then "3" elseif lower == character then "1" else "2")
+			table.insert(marks, weights)
+		end
+	end
+	-- Keep marks grouped by letter when comparing words with the same primary key.
+	return table.concat(letters), table.concat(marks, "\0"), table.concat(casing)
 end
 
 -- Mixing numeric and text comparisons can produce a non-transitive order.

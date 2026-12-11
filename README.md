@@ -2,6 +2,22 @@
 
 Render OpenUI Lang 1.0 as native Roblox GUI Instances. The package includes a pure Luau parser and runtime, an 84-component library, and a native view that accepts streamed responses. Rojo maps `src` to the OpenUI ModuleScript.
 
+## Status
+
+Built for the Burn The Chat buildathon (Renderer track). Development continues; this section says what exists today.
+
+**Implemented and tested headlessly (Lune, mocked Roblox Instances):**
+- OpenUI Lang 1.0 streaming parser, evaluator, reactive state, diagnostics and prompt generator. Official conformance fixtures: Level 1 59/59, Level 2 12/12 (also 12/12 through the native renderer). Prompt output matches lang-core byte for byte on 5/5 cases.
+- Native GUI renderer with stable identity across streamed re-renders, live edit/patch, light and dark themes, custom components, queries and mutations with Retry, forms with validation. All 84 bundled components mount.
+- Chat layer: Chat Completions SSE parsing, a server module using `HttpService:RequestAsync`, RemoteEvent delivery to a client chat panel, server-side tools, Stop, Retry and edit turns. Three answers recorded from a live Nebius model are checked in under `examples/replays`.
+- `lune run tests/run_all`: 211/211.
+
+**Simplified:** charts, date entry, sliders and modals are basic presentations.
+
+**In progress:** CI (StyLua, selene, luau-analyze, Lune suites), an accessibility pass, a Wally release and a demo video.
+
+**Not yet verified in Roblox Studio:** everything above runs against a mocked Instance tree. Execution in Studio or a live experience, string `require` resolution in Roblox, real layout, device and gamepad focus, experience secrets and Roblox networking still need checking. The screenshots are HTML renders of the mock tree, not Roblox captures.
+
 ## Mount a view
 
 Run this in a LocalScript with a ScreenGui parented to the player's PlayerGui. Adjust the require path to your installation.
@@ -125,3 +141,7 @@ lune run tools/bundle_replays
 ```
 
 Use `OPENUI_SMOKE_MODE=buffered` with a direct OpenAI-compatible `OPENUI_BASE_URL` and provider key for a direct HTTP smoke test. Lune prints time to the first mounted mock Instance and final diagnostics. The checked-in captures came from the incremental relay. The dashboard replay screenshot shows the resulting mock chat panel in Chromium. Roblox Studio execution, experience secrets, native networking, device input and layout still need verification. [Live recordings](examples/replays) · [Recorded chat screenshot](docs/screenshots/chat-dashboard.png)
+
+## License
+
+MIT, see [LICENSE](LICENSE). The component library definition (`src/library/openui-library.json`) and the conformance fixtures (`tests/fixtures`) come from [thesysdev/openui](https://github.com/thesysdev/openui) under its MIT license; their notices are kept beside them.

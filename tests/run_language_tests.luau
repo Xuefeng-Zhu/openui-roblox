@@ -93,6 +93,34 @@ return function(): Support.Counts
 			end,
 		},
 		{
+			name = "only double-quoted strings shield a program fence",
+			check = function()
+				local singleQuoted = [[root = Text('outside
+```openui
+root = Text("inside")
+```
+still outside')]]
+				local doubleQuoted = [[root = Text("outside
+```openui
+root = Text('inside')
+```
+still outside")]]
+				local stream = parser()
+				local expected = stream:parse(singleQuoted)
+				assert(#expected.errors == 0 and root(expected).props.text == "inside")
+				for split = 0, #singleQuoted do
+					stream:begin()
+					stream:push(singleQuoted:sub(1, split))
+					stream:push(singleQuoted:sub(split + 1))
+					assert(root(stream:finish()).props.text == "inside")
+				end
+				assert(
+					root(stream:parse(doubleQuoted)).props.text
+						== "outside\n```openui\nroot = Text('inside')\n```\nstill outside"
+				)
+			end,
+		},
+		{
 			name = "Stored message framing handles retries and preserves trailing section text",
 			check = function()
 				local source =
@@ -139,9 +167,9 @@ return function(): Support.Counts
 			end,
 		},
 		{
-			name = "A fence-like line inside a quoted literal stays part of the string",
+			name = "A fence-like line inside a double-quoted literal stays part of the string",
 			check = function()
-				local source = "```openui-lang\nroot = Text('before\n```\nafter')\n```"
+				local source = '```openui-lang\nroot = Text("before\n```\nafter")\n```'
 				assert(root(parser():parse(source)).props.text == "before\n```\nafter")
 			end,
 		},

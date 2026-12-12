@@ -220,7 +220,8 @@ function Source.prepare(source: string, final: boolean): string
 			local line = content:sub(cursor, newline)
 			local leading, rest = line:match("^([ \t]*)```(.*)$")
 			local inner, outer = mask(line), mask(line)
-			if quote == "" and leading and rest and not rest:find("```", 1, true) then
+			if quote ~= '"' and leading and rest and not rest:find("```", 1, true) then
+				quote = ""
 				if inBlock then
 					inBlock = false
 				else

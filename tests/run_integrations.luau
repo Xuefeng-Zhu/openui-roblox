@@ -1,6 +1,7 @@
 --!strict
 
 local OpenUI = require("../src")
+local replayDemo = require("../examples/studio-demo/DemoReplay")
 local DemoReplays = require("../examples/studio-demo/DemoReplays")
 local DemoTools = require("../examples/studio-demo/DemoTools")
 local Harness = require("./mock/chat")
@@ -315,6 +316,61 @@ details = TextContent("Cargo inventory")
 			end,
 		},
 		{
+			name = "offline crew replay streams the header and confirms the submitted callsign",
+			check = function()
+				local submitted
+				local host = Harness.new({
+					mode = "offline",
+					interval = 0.025,
+					replay = function(text, current, player, context)
+						submitted = context
+						return replayDemo(text, current, player, context)
+					end,
+				})
+				local chat = host:client()
+				assert(chat:send(DemoReplays.form.prompt))
+				local reply = chat.views[1]
+				local function find(class: string, prefix: string)
+					for _, child in reply.view.root:GetDescendants() do
+						if child:IsA(class) and child.Text:sub(1, #prefix) == prefix then
+							return child
+						end
+					end
+					return nil
+				end
+				local sawHeader = false
+				for _ = 1, #DemoReplays.form.chunks + 2 do
+					host:tick()
+					if chat.active and find("TextLabel", "Crew Registration") then
+						sawHeader = true
+					end
+				end
+				assert(sawHeader and chat.modeLabel.Text == "OFFLINE REPLAY")
+				assert(chat.lastReply == reply and not chat.active)
+				for _, child in reply.view.root:GetDescendants() do
+					if child:IsA("TextBox") then
+						local email = child.PlaceholderText == "your@email.com"
+						Mock.typeText(child, if email then "ada@example.org" else "Beacon")
+					end
+				end
+				host:tick()
+				Mock.click(assert(find("TextButton", "Select your shift")))
+				host:tick()
+				Mock.click(assert(find("TextButton", "Day Shift")))
+				host:tick()
+				Mock.click(assert(find("TextButton", "Submit")))
+				host:tick()
+				assert(submitted.form == "crew")
+				local fields = submitted.values.crew
+				assert(fields.callsign.value == "Beacon" and fields.email.value == "ada@example.org")
+				assert(fields.shift.value == "day")
+				assert(chat.lastReply == reply and not chat.active and not chat.errorBanner.Visible)
+				assert(find("TextLabel", "Registered Beacon"))
+				chat:destroy()
+				host.server:destroy()
+			end,
+		},
+		{
 			name = "supply shop replay keeps the provider stock and count clicks stay local",
 			check = function()
 				local tools = DemoTools.create()
@@ -323,9 +379,9 @@ details = TextContent("Cargo inventory")
 					mode = "offline",
 					interval = 0,
 					tools = tools,
-					replay = function()
+					replay = function(...)
 						turns += 1
-						return replay.chunks
+						return replayDemo(...)
 					end,
 				})
 				local player = {}

@@ -6,6 +6,7 @@
       "OpenUI": { "$path": "src" },
       "OpenUIDemoModules": {
         "$className": "Folder",
+        "DemoReplay": { "$path": "examples/studio-demo/DemoReplay.luau" },
         "DemoReplays": { "$path": "examples/studio-demo/DemoReplays.luau" },
         "DemoTools": { "$path": "examples/studio-demo/DemoTools.luau" },
         "InventorySlot": { "$path": "examples/inventory_slot.luau" }

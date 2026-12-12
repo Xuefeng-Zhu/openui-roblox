@@ -35,7 +35,7 @@ export type Options = {
 	getApiKey: (() -> any)?,
 	getRelayToken: (() -> any)?,
 	allowUnauthenticated: boolean?,
-	replay: ((string, string?, any) -> { string }?)?,
+	replay: ((string, string?, any, Model.Value?) -> { string }?)?,
 	tools: { [string]: Tool }?,
 	promptOptions: Model.Object?,
 	maxTokens: number?,
@@ -227,7 +227,7 @@ local function runChat(self: Server, player: any, state: PlayerState, id: string
 		local ok, issue = pcall(function(): Transport.Failure?
 			if self.mode == "offline" then
 				local replay = self.settings.replay
-				local chunks = if replay then replay(payload.text, current, player) else nil
+				local chunks = if replay then replay(payload.text, current, player, context) else nil
 				if not chunks then
 					return {
 						code = "offline_unavailable",

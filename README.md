@@ -14,15 +14,26 @@ From the repository root, build the place.
 rojo build demo.project.json -o OpenUIDemo.rbxl
 ```
 
-Open `OpenUIDemo.rbxl` in Roblox Studio, press **Play**, and select **Dashboard**. With no server secret, the panel shows **OFFLINE REPLAY** and plays a recorded Nebius answer. Try **Crew form** to submit an offline edit, or **Supply shop** to read and update per-player inventory through server tools. Keys **1**, **2**, and **3** also select the examples.
+The place includes the renderer, recorded responses, custom inventory control and per-player tools. It needs no external packages, credentials, HTTP access or downloaded assets for these steps.
 
-## Install the module in your place
+1. Open `OpenUIDemo.rbxl` in Studio. Set the **Transport** attribute on **ServerScriptService → OpenUIDemo** to `offline` to skip credential lookup. Open **Output**, press **Play** and check for **OFFLINE REPLAY**.
+2. Select **Crew form** (key **2**). Watch **Crew Registration** appear while the rest of the form loads. Wait for streaming to finish.
+3. Type `Beacon` and `ada@example.org`, choose **Day Shift** and click **Submit**. The same form should show **Crew details received** and **Registered Beacon**. The server reads the callsign from the submitted form. Callsigns containing characters outside ASCII letters, digits, underscores and hyphens get a generic confirmation.
+4. Select **Supply shop** (key **3**). Wait for **Med kit ×8**, then click **Reserve Med Kit** once. The server updates stock and the refreshed query should show **Med kit ×7**. Check Output for client and server errors. Stock resets when the player leaves.
+
+**Dashboard** (key **1**) plays the recorded station overview.
+
+## Install the module and render Hello
+
+Build the standalone model from the repository root.
 
 ```sh
 rojo build -o OpenUI.rbxm
 ```
 
-In Studio, right-click **ReplicatedStorage** in Explorer, choose **Insert from File**, and select `OpenUI.rbxm`. The imported OpenUI ModuleScript is available as `game.ReplicatedStorage.OpenUI`.
+In a new Studio Baseplate, right-click **ReplicatedStorage** in Explorer, choose **Insert from File**, and select `OpenUI.rbxm`. Keep the imported ModuleScript named **OpenUI** with its children. The model includes the library and runtime resources. No demo scripts, plugins or server setup are required.
+
+Create a **LocalScript** under **StarterPlayer → StarterPlayerScripts** and paste [the Hello smoke test](tests/hello.client.luau) into it. Press **Play**. Expect a visible **Hello** label and `OpenUI Hello passed` in Output with no errors. The script creates its own ScreenGui and checks the native label class, text, placement and size.
 
 ## Status
 

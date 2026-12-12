@@ -59,7 +59,7 @@ Use Roblox asset URIs for images. Unsupported or unloaded images display their a
 
 - [LLM core](src/llm/init.luau) parses incremental SSE, frames stored assistant turns and builds Chat Completions requests from the active library. History records each turn after successful completion. The default cap is 12 history pairs and 128 KiB, and request encoding drops older pairs to fit the 192 KiB request cap.
 - [OpenUIServer](src/llm/server.luau) owns credentials, the model request, per-player history, edit sources and tool handlers. The default limits are ten chat requests and sixty tool requests per player per minute, 12 KiB for input, 64 KiB for assembled output, 2 MiB for raw SSE, and a 90-second response deadline. Host tool handlers enforce game-specific authorization and argument checks.
-- [OpenUIChat](src/llm/chat.luau) mounts an embedded native view per new answer, turns `continue_conversation` actions into chat requests and applies completed edits in place. Stop and Retry share the original turn. On failure, a new answer retains its partial view and an edit keeps the previous view and typed fields.
+- [OpenUIChat](src/llm/chat.luau) mounts an embedded native view per new answer, turns `continue_conversation` actions into chat requests and applies completed edits in place. Stop and transport failures retain any partial new view and offer Retry. The server checks the proposed root before committing a turn. Invalid edits preserve the previous program, controls and typed fields, and the chat displays the error with Retry.
 - The Studio demo defaults to offline replay without live configuration. With provider credentials in Studio, the server opens a direct authenticated WebStreamClient POST in RawStream mode and feeds bytes to the SSE decoder. Published servers skip that Studio-only API. Auto can use the configured Python relay and then buffered playback when direct delivery is unavailable. Roblox Studio HTTP, Secrets Store access, replication, layout and input remain unverified. [HttpService API](https://create.roblox.com/docs/reference/engine/classes/HttpService#CreateWebStreamClient) · [Stream events and Close](https://create.roblox.com/docs/reference/engine/classes/WebStreamClient) · [Roblox streaming availability](https://devforum.roblox.com/t/http-streaming-now-supports-server-sent-events-in-studio/3905367/1)
 - Headless Chromium captured the recorded dashboard through the mock server and chat panel. [Chat screenshot](docs/screenshots/chat-dashboard.png)
 
@@ -80,19 +80,26 @@ The first supply shop attempt had one action type mismatch. A more explicit prom
 | Level 1 language conformance | 59/59 |
 | Level 2 runtime interactions | 12/12 |
 | Level 2 mock-native interactions | 12/12 |
-| Language unit tests | 24/24 |
+| Language unit tests | 26/26 |
 | Prompt tests | 5/5 |
 | Roblox mock | 3/3 |
-| Native renderer | 7/7 |
-| Bundled widgets | 84/84 |
-| Native controls and focus | 8/8 |
-| Native integration | 4/4 |
-| LLM and chat | 12/12 |
-| **Lune total** | **230/230** |
+| Native renderer | 11/11 |
+| Bundled widgets | 89/89 |
+| Native controls and focus | 9/9 |
+| Native integration | 5/5 |
+| LLM and chat | 13/13 |
+| **Lune total** | **244/244** |
 | HTTP relay loopback, run separately | 1/1 |
 
-The clean clone passed both README Rojo builds, the two demo script source-map checks, StyLua, the generated library check and all five HTML previews. The vendored 1.0 fixtures match the upstream checkout. CLDR data and the six Node sort cases regenerated without a diff using Node's ICU 78.3. [CI workflow](.github/workflows/ci.yml) · [Sort fixture generator](tools/gen_sort_fixtures.mjs)
+Both README Rojo builds, StyLua and the generated library check passed in the a63 round. Earlier clean-clone checks verified both demo script placements and all five HTML previews. The vendored 1.0 fixtures matched the upstream checkout. CLDR data and the six Node sort cases regenerated without a diff using Node's ICU 78.3. [CI workflow](.github/workflows/ci.yml) · [Sort fixture generator](tools/gen_sort_fixtures.mjs)
 
-The direct-stream mock verifies an authenticated POST and shows its first TextLabel while the stream is open and before the provider sends the second event. The separate HTTP loopback runs the fallback relay. Its synthetic upstream waits for the first visible mock label before it sends the second event. This clean-clone run showed the first label at 21 ms and completed at 42 ms. [Direct stream tests](tests/run_llm_tests.luau) · [Relay loopback](tests/loopback_stream.py)
+The direct-stream mock verifies an authenticated POST and shows its first TextLabel while the stream is open and before the provider sends the second event. The separate HTTP loopback runs the fallback relay. Its synthetic upstream waits for the first visible mock label before it sends the second event. The a63 run showed the first label at 21 ms and completed at 42 ms. [Direct stream tests](tests/run_llm_tests.luau) · [Relay loopback](tests/loopback_stream.py)
 
-On the same clone, the parser benchmark processed 636 chunks in 699 ms. The native mock benchmark processed 612 chunks in 1,136 ms with 4.52 ms p95 per chunk. These are headless parser and mock-tree timings.
+The parser benchmark processed 636 chunks in 645 ms. The native mock benchmark processed 612 chunks in 1,022 ms with 4.29 ms p95 per chunk. These are headless parser and mock-tree timings.
+
+## Shared reference behavior reviewed in the a63 round
+
+- React Button ties form validation to button style. The official merger begins reachability at `root`, which can drop independent queries. The React state hook leaves existing query timers active during streamed edits. [Button](https://github.com/thesysdev/openui/blob/1d575349/packages/react-ui/src/genui-lib/Button/index.tsx#L40-L62) · [Merge](https://github.com/thesysdev/openui/blob/1d575349/packages/lang-core/src/parser/merge.ts#L51-L74) · [Query lifecycle](https://github.com/thesysdev/openui/blob/1d575349/packages/react-lang/src/hooks/useOpenUIState.ts#L194-L224)
+- Truncated redefinitions that retain the old statement, stale `$state` on a truncated redefinition and missing fresh query defaults were part of the official streaming calibration and outside this round. [Streaming parser](https://github.com/thesysdev/openui/blob/1d575349/packages/lang-core/src/parser/parser.ts#L665-L708) · [React streaming state](https://github.com/thesysdev/openui/blob/1d575349/packages/react-lang/src/hooks/useOpenUIState.ts#L120-L141)
+- The official action evaluator drops an unresolved or null `@Run` target while flattening the plan, so later steps can still run. It stops the plan when a valid mutation step fails at dispatch. [Action evaluator](https://github.com/thesysdev/openui/blob/1d575349/packages/lang-core/src/runtime/evaluator.ts#L423-L460) · [Action dispatch](https://github.com/thesysdev/openui/blob/1d575349/packages/lang-core/src/runtime/renderer/actions.ts#L76-L96)
+- Tool arguments and deferred `@Set` values use the official evaluation context without the error reporter installed during root evaluation. A bad `@Percent` argument in those paths can return null without a runtime diagnostic. [Evaluation context](https://github.com/thesysdev/openui/blob/1d575349/packages/react-lang/src/hooks/useOpenUIState.ts#L192-L206) · [Query arguments](https://github.com/thesysdev/openui/blob/1d575349/packages/lang-core/src/runtime/queryManager.ts#L145-L165) · [Deferred Set](https://github.com/thesysdev/openui/blob/1d575349/packages/react-lang/src/hooks/useOpenUIState.ts#L399-L406) · [Root diagnostics](https://github.com/thesysdev/openui/blob/1d575349/packages/react-lang/src/hooks/useOpenUIState.ts#L454-L473)

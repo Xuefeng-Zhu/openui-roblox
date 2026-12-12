@@ -26,9 +26,10 @@ In Studio, right-click **ReplicatedStorage** in Explorer, choose **Insert from F
 
 ## Status
 
-Built for the Burn The Chat Renderer track. Lune passes **230/230** headless checks, including **59/59** official language fixtures, **12/12** runtime interactions and the same **12/12** through mock Roblox controls. Four prompt snapshots match lang-core byte for byte. A fifth test covers a custom library.
+Built for the Burn The Chat Renderer track. Lune passes **244/244** headless checks, including **59/59** official language fixtures, **12/12** runtime interactions and the same **12/12** through mock Roblox controls. Four prompt snapshots match lang-core byte for byte. A fifth test covers a custom library.
 
-- The mock checks native size, visibility and selected layout properties across all 84 bundled widget signatures. Eight additional checks drive slider, calendar, modal and gamepad interactions and verify that late chart samples still affect the plot.
+- The mock checks native size, visibility and selected layout properties across all 84 bundled widget signatures and all five optional `Input` types. Password inputs draw bullets over the hidden native editing text. Tables paginate 100 rows at a time and report when they exceed the 16-column display limit.
+- Streamed action buttons become available when generation finishes. Regression tests cover exact page-event state across chunk boundaries, ticket-form reset, invalid chat edits and the recorded supply-shop reservation.
 - `@Sort` uses Unicode CLDR collation data. Six generated cases compare 2,158 inputs with Node's English sorting, including canonical equivalents, Latin, Greek, Cyrillic, digits and punctuation.
 - Live chat defaults to a direct provider stream in Studio. Published servers use a configured relay for incremental delivery. The WebStreamClient mock and relay HTTP loopback verify that the first label is visible before upstream completion. The offline demo bundles three recordings from Nebius. [Roblox streaming availability](https://devforum.roblox.com/t/http-streaming-now-supports-server-sent-events-in-studio/3905367/1)
 - CI checks both clean-checkout Rojo builds, the demo script classes and placement, the generated library, StyLua, the Lune suites and the HTTP loopback. [CI workflow](.github/workflows/ci.yml)
@@ -142,7 +143,7 @@ local chat = OpenUI.OpenUIChat.mount(screenGui, {
 chat:send("Show my inventory", { edit = false })
 ```
 
-Chat streams a new view progressively. Follow-up turns use **Edit last** by default, and **New view** starts a separate response. A button's `@ToAssistant` action includes its scoped form values and targets that button's view for editing once it completes. Set `{edit: false}` in the action context to start a new view. Chat applies a completed patch to the existing view, keeping compatible typed inputs. Stop and failed turns retain any partial new view and offer Retry. A failed edit keeps the previous view intact.
+Chat streams a new view progressively. Follow-up turns use **Edit last** by default, and **New view** starts a separate response. A button's `@ToAssistant` action includes its scoped form values and targets that button's view for editing once it completes. Set `{edit: false}` in the action context to start a new view. Chat checks the proposed root before committing the response. Valid edits keep compatible typed inputs. Invalid edits keep the previous view intact and offer Retry. Stop and transport failures retain any partial new view.
 
 Register custom components in both the server Script and LocalScript before starting or mounting. The server generates its prompt from the active library and the `tools` registry. Each registry entry provides a `kind` of `query` or `mutation`, input and output schemas, and a `run(player, args)` handler. The handler should validate arguments and authorize the Roblox player before performing game operations. The demo validates the item name and stock server-side. Queries and mutations run when the client runtime evaluates `Query()` and `Mutation()`. [Demo registry](examples/studio-demo/DemoTools.luau)
 

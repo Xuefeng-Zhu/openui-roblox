@@ -115,7 +115,7 @@ local function canDispatch(self: View): boolean
 	return not self._disposed and not self._actionsPaused and #self._chunks == 0
 end
 
-local function render(self: View, diagnostics: { Model.Diagnostic })
+local function render(self: View, diagnostics: { Model.Diagnostic }?)
 	if self._disposed then
 		return
 	end
@@ -129,6 +129,9 @@ local function render(self: View, diagnostics: { Model.Diagnostic })
 		env = self.env,
 		actionsEnabled = self._runtime.finished and canDispatch(self),
 		report = function(diagnostic)
+			if not diagnostics then
+				return
+			end
 			for _, previous in diagnostics do
 				if Model.equal(previous, diagnostic) then
 					return
@@ -274,9 +277,11 @@ local function render(self: View, diagnostics: { Model.Diagnostic })
 end
 
 function View._render(self: View)
-	local diagnostics = if self._runtime.finished then table.clone(self._runtime.frame.errors) else {}
+	local diagnostics = if self._runtime.finished then table.clone(self._runtime.frame.errors) else nil
 	local ok, issue = pcall(render, self, diagnostics)
-	if not ok then
+	if not diagnostics then
+		diagnostics = {}
+	elseif not ok then
 		table.insert(diagnostics, { source = "runtime", code = "render-error", message = tostring(issue) })
 	end
 	if not self._disposed and not Model.equal(self._lastErrors, diagnostics) then

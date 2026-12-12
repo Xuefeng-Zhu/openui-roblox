@@ -80,15 +80,15 @@ The first supply shop attempt had one action type mismatch. A more explicit prom
 | Level 1 language conformance | 59/59 |
 | Level 2 runtime interactions | 12/12 |
 | Level 2 mock-native interactions | 12/12 |
-| Language unit tests | 26/26 |
+| Language unit tests | 28/28 |
 | Prompt tests | 5/5 |
 | Roblox mock | 3/3 |
 | Native renderer | 11/11 |
 | Bundled widgets | 89/89 |
 | Native controls and focus | 9/9 |
-| Native integration | 5/5 |
-| LLM and chat | 13/13 |
-| **Lune total** | **244/244** |
+| Native integration | 7/7 |
+| LLM and chat | 14/14 |
+| **Lune total** | **249/249** |
 | HTTP relay loopback, run separately | 1/1 |
 
 Both README Rojo builds, StyLua and the generated library check passed in the a63 round. Earlier clean-clone checks verified both demo script placements and all five HTML previews. The vendored 1.0 fixtures matched the upstream checkout. CLDR data and the six Node sort cases regenerated without a diff using Node's ICU 78.3. [CI workflow](.github/workflows/ci.yml) · [Sort fixture generator](tools/gen_sort_fixtures.mjs)
@@ -108,3 +108,4 @@ The parser benchmark processed 636 chunks in 645 ms. The native mock benchmark p
 - Query and mutation arguments and deferred `@Set` values now send evaluator errors through the same host diagnostics as rendered expressions. A successful reevaluation clears the diagnostic. The official tool and `@Set` paths use an evaluation context without the root error reporter. [Evaluation context](https://github.com/thesysdev/openui/blob/1d575349/packages/react-lang/src/hooks/useOpenUIState.ts#L192-L206) · [Native regression](tests/run_integrations.luau)
 - Edit merges now write the parser's implicit quotes and brackets into retained source before joining the statements. This preserves a child from a truncated response when an edit adds a sibling. [Language regressions](tests/run_language_tests.luau)
 - Chat starts automatic follow-ups after the action plan finishes, including awaited mutations, and sends them in event order. Host action callbacks still see each event and its form state at the corresponding step. [Chat regression](tests/run_llm_tests.luau)
+- Drawing diagnostics publish when the stream finishes. A transient factory failure stays within the view, and a persistent failure emits once and clears after recovery. [Native regression](tests/run_integrations.luau)

@@ -28,21 +28,30 @@ return function(): Support.Counts
 					},
 				})
 				local cases = {
-					{ [[line = TextContent(@Percent($bad))]], "line", "/text/value" },
 					{
-						[[lookup = Query("echo", { text: @Percent($bad) })
+						source = [[line = TextContent(@Percent($bad))]],
+						statement = "line",
+						path = "/text/value",
+					},
+					{
+						source = [[lookup = Query("echo", { text: @Percent($bad) })
 line = TextContent(lookup)]],
-						"lookup",
-						"/text/value",
+						statement = "lookup",
+						path = "/text/value",
 					},
 					{
-						[[save = Mutation("echo", { text: @Percent($bad) })
+						source = [[save = Mutation("echo", { text: @Percent($bad) })
 line = Button("Save", @Run(save))]],
-						"save",
-						"/text/value",
-						true,
+						statement = "save",
+						path = "/text/value",
+						press = true,
 					},
-					{ [[line = Button("Set", @Set($result, @Percent($bad)))]], "line", "/value", true },
+					{
+						source = [[line = Button("Set", @Set($result, @Percent($bad)))]],
+						statement = "line",
+						path = "/value",
+						press = true,
+					},
 				}
 				for _, case in cases do
 					local env = Mock.new()
@@ -66,24 +75,24 @@ line = Button("Save", @Run(save))]],
 					view.errors:Connect(function(errors)
 						table.insert(emitted, errors)
 					end)
-					view:setResponse('root = Stack([line])\n$bad = "x"\n' .. case[1])
+					view:setResponse('root = Stack([line])\n$bad = "x"\n' .. case.source)
 					for _ = 1, 2 do
-						if case[4] then
+						if case.press then
 							Mock.click(assert(view:instanceFor("line")))
 						end
 						env.tick()
-						assert(#emitted == 1 and #emitted[1] == 1, case[2])
+						assert(#emitted == 1 and #emitted[1] == 1, case.statement)
 						local issue = emitted[1][1]
 						assert(issue.source == "runtime" and issue.code == "runtime-error")
-						assert(issue.component == "Percent" and issue.statementId == case[2])
-						assert(issue.position and issue.path == case[3] and issue.message ~= "")
+						assert(issue.component == "Percent" and issue.statementId == case.statement)
+						assert(issue.position and issue.path == case.path and issue.message ~= "")
 					end
 					view:setState({ state = { ["$bad"] = 25 }, forms = {} })
-					if case[4] then
+					if case.press then
 						Mock.click(assert(view:instanceFor("line")))
 					end
 					env.tick()
-					assert(#emitted == 2 and #emitted[2] == 0, case[2])
+					assert(#emitted == 2 and #emitted[2] == 0, case.statement)
 					view:destroy()
 				end
 			end,
@@ -178,6 +187,53 @@ line = Button("Save", @Run(save))]],
 					end
 				end
 				assert(count == 1 and #view._runtime.frame.errors > 0)
+				view:destroy()
+			end,
+		},
+		{
+			name = "drawing errors stay private during a stream and publish once at finish",
+			check = function()
+				local failures = 0
+				OpenUI.register("StreamingLabel", {
+					type = "object",
+					properties = OpenUI.object({ text = { type = "string" } }, { "text" }),
+					required = { "text" },
+				}, function(ctx)
+					if #ctx.props.text < 3 then
+						failures += 1
+						error("Label needs three characters", 0)
+					end
+					return ctx.part("root", "TextLabel", { Text = ctx.props.text })
+				end)
+				local env = Mock.new()
+				local emitted: { { OpenUI.Diagnostic } } = {}
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env })
+				view.errors:Connect(function(errors)
+					table.insert(emitted, errors)
+				end)
+				view:push('root = StreamingLabel("a')
+				env.tick()
+				assert(failures == 1 and #emitted == 0)
+				view:push('bc")')
+				env.tick()
+				assert(view:instanceFor("root").Text == "abc" and #emitted == 0)
+				view:finish()
+				assert(#emitted == 0)
+
+				view:push('$text = "a"\nroot = StreamingLabel($text)')
+				env.tick()
+				assert(failures == 2 and #emitted == 0)
+				view:finish()
+				assert(failures == 3 and #emitted == 1 and #emitted[1] == 1)
+				assert(
+					emitted[1][1].code == "render-error"
+						and emitted[1][1].message == "Label needs three characters"
+				)
+				view:finish()
+				assert(#emitted == 1)
+				view:setState({ state = { ["$text"] = "recovered" }, forms = {} })
+				assert(view:instanceFor("root").Text == "recovered")
+				assert(#emitted == 2 and #emitted[2] == 0)
 				view:destroy()
 			end,
 		},

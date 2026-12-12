@@ -164,6 +164,54 @@ return function(): Support.Counts
 			end,
 		},
 		{
+			name = "invalid chat edits leave the current form and a retryable program",
+			check = function()
+				local edits = 0
+				local host = Harness.new({
+					mode = "offline",
+					interval = 0.05,
+					replay = function(prompt, current)
+						if prompt == "New invalid response" then
+							return { 'root = MissingWidget("bad")' }
+						elseif current then
+							assert(current == form)
+							edits += 1
+							return if edits == 1
+								then { 'root = MissingWidget("bad")' }
+								else { 'heading = TextContent("Recovered")' }
+						end
+						return { form }
+					end,
+				})
+				local chat = host:client()
+				assert(chat:send("Create a form"))
+				host:tick(0.1)
+				local reply = assert(chat.lastReply)
+				local view, id = reply.view, reply.id
+				local input, submit = view:instanceFor("nameInput"), view:instanceFor("submit")
+				Mock.typeText(input, "NOVA")
+				assert(chat:send("Change the form", { edit = true }))
+				host:tick()
+				assert(chat.active and not submit.Active)
+				host:tick(0.1)
+				assert(chat.lastReply == reply and reply.id == id)
+				assert(view:instanceFor("heading").Text == "Crew form")
+				assert(view:instanceFor("nameInput") == input and input.Text == "NOVA" and submit.Active)
+				assert(chat.errorBanner.Visible and chat.retryButton.Visible)
+				assert(chat.errorLabel.Text:find("MissingWidget", 1, true))
+				Mock.click(chat.retryButton)
+				host:tick(0.1)
+				assert(edits == 2 and reply.id ~= id and not chat.errorBanner.Visible)
+				assert(view:instanceFor("heading").Text == "Recovered" and input.Text == "NOVA")
+				assert(chat:send("New invalid response", { edit = false }))
+				host:tick(0.1)
+				assert(chat.lastReply == reply and chat.retryButton.Visible and chat.views[2].id == nil)
+				assert(view:instanceFor("nameInput") == input and input.Text == "NOVA")
+				chat:destroy()
+				host.server:destroy()
+			end,
+		},
+		{
 			name = "default Studio stream paints a visible label before provider completion without a relay",
 			check = function()
 				local http = WebStream.new(function(spec)

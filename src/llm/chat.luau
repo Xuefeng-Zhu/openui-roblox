@@ -279,10 +279,14 @@ local function clearActive(self: Chat, turn: Turn)
 	end
 end
 
-function Chat._failure(self: Chat, turn: Turn, message: string)
+function Chat._failure(self: Chat, turn: Turn, message: string, invalidResponse: boolean?)
 	clearActive(self, turn)
 	if not turn.target then
-		turn.reply.view:finish()
+		if invalidResponse then
+			turn.reply.view:reset()
+		else
+			turn.reply.view:finish()
+		end
 	end
 	self.failed = turn
 	controls(self, message)
@@ -535,14 +539,14 @@ function Chat.mount(parent: any, settings: Options): Chat
 			scroll(self)
 		end
 	end)
-	connect(remotes.error.OnClientEvent, function(id, kind, _, message)
+	connect(remotes.error.OnClientEvent, function(id, kind, code, message)
 		if kind == "tool" then
 			settleTool(self, id, nil, message)
 			return
 		end
 		local turn = self.active
 		if turn and turn.id == id then
-			self:_failure(turn, message)
+			self:_failure(turn, message, code == "invalid_response")
 		end
 	end)
 	connect(root.Destroying, function()

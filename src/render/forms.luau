@@ -38,6 +38,8 @@ function Forms.textBox(
 	local env, theme = ctx.env, ctx.theme
 	local options = options or {}
 	local multiline = options.multiline == true
+	local password = options.password == true
+	local placeholder = options.placeholder or ""
 	local height = options.height or 38
 	local box = ctx.part(key, "TextBox", {
 		Size = options.size or env.UDim2.new(1, 0, 0, height),
@@ -45,17 +47,40 @@ function Forms.textBox(
 		BackgroundColor3 = theme.raised,
 		BorderSizePixel = 0,
 		TextColor3 = theme.text,
+		TextTransparency = if password then 1 else 0,
 		PlaceholderColor3 = theme.muted,
-		PlaceholderText = options.placeholder or "",
+		PlaceholderText = if password then "" else placeholder,
 		TextSize = theme.textSize,
 		FontFace = env.Font.fromEnum(theme.font),
 		ClearTextOnFocus = false,
+		ShowNativeInput = not password,
 		MultiLine = multiline,
 		TextWrapped = multiline,
 		Selectable = true,
 		TextXAlignment = env.Enum.TextXAlignment.Left,
 		TextYAlignment = if multiline then env.Enum.TextYAlignment.Top else env.Enum.TextYAlignment.Center,
 	}, parent)
+	local mask
+	if password then
+		-- The native editor handles selection, paste and IME. Only the overlay draws the value.
+		mask = ctx.part(key .. "Mask", "TextLabel", {
+			BackgroundTransparency = 1,
+			Position = env.UDim2.fromOffset(10, 0),
+			Size = env.UDim2.new(1, -20, 1, 0),
+			TextXAlignment = env.Enum.TextXAlignment.Left,
+			TextTruncate = env.Enum.TextTruncate.AtEnd,
+			TextSize = theme.textSize,
+			FontFace = env.Font.fromEnum(theme.font),
+			ZIndex = box.ZIndex + 1,
+		}, box)
+	end
+	local function drawMask(text: string)
+		if mask then
+			mask.Text = if text == "" then placeholder else string.rep("•", utf8.len(text) or #text)
+			mask.TextColor3 = if text == "" then theme.muted else theme.text
+		end
+	end
+	drawMask(value)
 	-- Record the expected text before assigning it. Roblox can defer property signals.
 	local textKey = key .. "_textValue"
 	ctx.localState[textKey] = value
@@ -66,6 +91,7 @@ function Forms.textBox(
 		local text = box.Text
 		if text ~= ctx.localState[textKey] then
 			ctx.localState[textKey] = text
+			drawMask(text)
 			write(text)
 		end
 	end
@@ -120,6 +146,7 @@ local function input(ctx: Context): any
 		placeholder = props.placeholder
 			or (if dateRange then "YYYY-MM-DD / YYYY-MM-DD" elseif date then "YYYY-MM-DD" else ""),
 		multiline = multiline,
+		password = ctx.type == "Input" and props.type == "password",
 		invalid = issue ~= nil,
 	})
 	ctx.expose(box)

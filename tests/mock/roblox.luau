@@ -302,6 +302,7 @@ function Mock.new(): any
 				Name = class,
 				Visible = true,
 				LayoutOrder = 0,
+				ZIndex = 1,
 				Rotation = 0,
 				BackgroundTransparency = 0,
 				BackgroundColor3 = color3(1, 1, 1),

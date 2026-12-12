@@ -140,5 +140,51 @@ return function(): Support.Counts
 			end,
 		})
 	end
+	for _, inputType in library.components.Input.properties.type.enum do
+		table.insert(cases, {
+			name = "Input type " .. inputType,
+			check = function()
+				local env, errors = Mock.new(), {}
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env, library = library })
+				view.errors:Connect(function(diagnostics)
+					table.insert(errors, diagnostics)
+				end)
+				view:setResponse(
+					'root = Stack([field])\nfield = Input("test", "Hint", "'
+						.. inputType
+						.. '", null, $value)'
+				)
+				local field = assert(view:instanceFor("field"))
+				local mask = field:FindFirstChild("InputMask")
+				local samples =
+					{ email = "a@b.co", number = "42", url = "https://example.com", password = "p🔒7" }
+				local value = samples[inputType] or "Smoke test"
+				if inputType == "password" then
+					assert(
+						mask
+							and mask.Text == "Hint"
+							and field.TextTransparency == 1
+							and not field.ShowNativeInput
+					)
+				else
+					assert(mask == nil and field.PlaceholderText == "Hint" and field.TextTransparency == 0)
+				end
+				field:CaptureFocus()
+				field.Text = value
+				if mask then
+					assert(mask.Text == "•••")
+				end
+				field:ReleaseFocus()
+				env.tick()
+				assert(#errors == 0 and view:getState().state["$value"] == value)
+				if mask then
+					assert(mask.Text == "•••" and field.TextTransparency == 1)
+					view:setState({ state = OpenUI.object({ ["$value"] = "" }), forms = {} })
+					assert(mask.Text == "Hint")
+				end
+				view:destroy()
+			end,
+		})
+	end
 	return Support.run("Bundled native widgets", cases)
 end

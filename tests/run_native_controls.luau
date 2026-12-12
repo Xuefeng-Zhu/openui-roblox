@@ -27,6 +27,43 @@ end
 return function(): Support.Counts
 	return Support.run("Native controls and focus", {
 		{
+			name = "Table paginates the 101st row and reports omitted columns",
+			check = function()
+				local rows, columns = {}, { 'Col("First", rows)' }
+				for index = 1, 101 do
+					rows[index] = tostring(index)
+				end
+				for index = 2, 17 do
+					columns[index] = string.format('Col("Column %d", ["cell"])', index)
+				end
+				local view, env = mount(
+					"root = Stack([data])\ndata = Table(["
+						.. table.concat(columns, ",")
+						.. "])\nrows = ["
+						.. table.concat(rows, ",")
+						.. "]"
+				)
+				local data = assert(view:instanceFor("data"))
+				local navigation = assert(data:FindFirstChild("Pagination"))
+				local previous, nextPage = navigation.PreviousPage, navigation.NextPage
+				assert(data.ColumnNotice.Text == "Showing 16 of 17 columns")
+				assert(data.Row_0:GetAttribute("ColumnCount") == 16)
+				assert(data:FindFirstChild("Row_100") and not data:FindFirstChild("Row_101"))
+				assert(navigation.PageNumber.Text == "Page 1 of 2" and not previous.Interactable)
+				click(env, nextPage)
+				assert(navigation.PageNumber.Text == "Page 2 of 2" and not nextPage.Interactable)
+				assert(
+					data.Row_101.Row_101_1.Row_101_1_text.Text == "101" and not data:FindFirstChild("Row_100")
+				)
+				click(env, previous)
+				assert(navigation.PageNumber.Text == "Page 1 of 2" and data:FindFirstChild("Row_100"))
+				click(env, nextPage)
+				view:edit("rows = [1]")
+				assert(not data:FindFirstChild("Pagination") and data:FindFirstChild("Row_1"))
+				view:destroy()
+			end,
+		},
+		{
 			name = "slider handles captured mouse and touch drags, keyboard steps and gamepad shoulders",
 			check = function()
 				local view, env = mount([[

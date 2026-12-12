@@ -449,14 +449,58 @@ end
 local function tableView(ctx: Context): any
 	local root = panel(ctx)
 	local columns = {}
-	local length = 0
+	local length, columnCount = 0, 0
+	local columnLimit, pageSize = 16, 100
 	for _, column in ctx.props.columns or {} do
-		if Model.isElement(column) and #columns < 16 then
-			table.insert(columns, column)
-			length = math.max(length, (if Model.isArray(column.props.data) then #column.props.data else 0))
+		if Model.isElement(column) then
+			columnCount += 1
+			if columnCount <= columnLimit then
+				table.insert(columns, column)
+				length =
+					math.max(length, (if Model.isArray(column.props.data) then #column.props.data else 0))
+			end
 		end
 	end
-	for index = 0, math.min(length, 100) do
+	if columnCount > columnLimit then
+		UI.text(
+			ctx,
+			"ColumnNotice",
+			root,
+			string.format("Showing %d of %d columns", columnLimit, columnCount),
+			{
+				LayoutOrder = -20,
+				TextColor3 = ctx.theme.muted,
+			}
+		)
+	end
+	local pages = math.max(1, math.ceil(length / pageSize))
+	local page = math.clamp(ctx.localState.page or 1, 1, pages)
+	ctx.localState.page = page
+	if pages > 1 then
+		local env = ctx.env
+		local navigation = UI.frame(ctx, "Pagination", root, { LayoutOrder = -10 })
+		UI.list(ctx, "Pagination", navigation, true, 8)
+		local size = env.UDim2.new(1 / 3, -6, 0, 32)
+		local function move(delta: number)
+			ctx.localState.page = math.clamp(page + delta, 1, pages)
+			ctx.invalidate()
+		end
+		UI.button(ctx, "PreviousPage", navigation, "Previous", function()
+			move(-1)
+		end, { LayoutOrder = 1, Size = size }, page == 1)
+		UI.text(ctx, "PageNumber", navigation, string.format("Page %d of %d", page, pages), {
+			LayoutOrder = 2,
+			Size = size,
+			AutomaticSize = env.Enum.AutomaticSize.None,
+			TextXAlignment = env.Enum.TextXAlignment.Center,
+		})
+		UI.button(ctx, "NextPage", navigation, "Next", function()
+			move(1)
+		end, { LayoutOrder = 3, Size = size }, page == pages)
+	end
+	local offset = (page - 1) * pageSize
+	for rowIndex = 0, math.min(length - offset, pageSize) do
+		local index = if rowIndex == 0 then 0 else offset + rowIndex
 		local key = "Row_" .. index
 		local holder = row(ctx, root, key, index, #columns)
 		for col, descriptor in columns do

@@ -99,6 +99,100 @@ line = Button("Save", @Run(save))]],
 			end,
 		},
 		{
+			name = "invalid registrations identify the component and leave the library unchanged",
+			check = function()
+				local library = OpenUI.getLibrary()
+				local function factory(ctx)
+					return ctx.part("root", "Frame")
+				end
+				local invalid = { "inventorySlot", "_Inventory", "InventorySlot", "Stack", "Query" }
+				for _, name in invalid do
+					local ok, issue = pcall(OpenUI.register, name, { type = "object" }, factory)
+					assert(not ok and tostring(issue):find(name, 1, true))
+				end
+				for _, property in {
+					{ type = "bogus" },
+					{ type = { "number", "bogus" } },
+					{ type = "array", items = { type = "bogus" } },
+					{ anyOf = { { type = "string" }, false } },
+					{ type = "integer", default = 1.5 },
+					{ type = "object", required = { "missing" } },
+				} do
+					local ok, issue = pcall(OpenUI.register, "CheckedSlot", {
+						type = "object",
+						properties = { item = property },
+					}, factory)
+					assert(not ok and tostring(issue):find("CheckedSlot.properties.item", 1, true))
+					assert(OpenUI.getLibrary() == library and not library.components.CheckedSlot)
+				end
+			end,
+		},
+		{
+			name = "missing native factory identifies the setup error and a clean render clears it",
+			check = function()
+				local env, emitted = Mock.new(), {}
+				local library = OpenUI.LibrarySpec.extend(OpenUI.getLibrary(), {
+					schema = { properties = { MissingWidget = { type = "object" } } },
+				})
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env, library = library })
+				view.errors:Connect(function(errors)
+					table.insert(emitted, errors)
+				end)
+				view:setResponse("root = MissingWidget()")
+				assert(#emitted == 1 and #emitted[1] == 1)
+				local issue = emitted[1][1]
+				assert(issue.code == "render-error" and issue.component == "MissingWidget")
+				assert(issue.message:find("No native factory registered for MissingWidget", 1, true))
+				view:setResponse('root = Stack([hello])\nhello = TextContent("Hello")')
+				assert(view:instanceFor("hello").Text == "Hello" and #emitted == 2 and #emitted[2] == 0)
+				view:destroy()
+			end,
+		},
+		{
+			name = "failed root and child replacements retain mounted instances until a successful retry",
+			check = function()
+				OpenUI.register("FailRoot", { type = "object" }, function(ctx)
+					ctx.part("temporary", "Frame")
+					error("Replacement failed", 0)
+				end)
+				for _, target in { "root", "hello" } do
+					local env, emitted = Mock.new(), {}
+					local view = OpenUI.mount(env.Instance.new("Frame"), { env = env })
+					view.errors:Connect(function(errors)
+						table.insert(emitted, errors)
+					end)
+					view:setResponse([[
+root = Stack([hello, sibling])
+hello = TextContent("Hello")
+sibling = TextContent("World")
+]])
+					local root = assert(view:instanceFor("root"))
+					local hello = assert(view:instanceFor("hello"))
+					local sibling = assert(view:instanceFor("sibling"))
+					assert(#emitted == 0)
+					for _ = 1, 2 do
+						view:edit(target .. " = FailRoot()")
+						assert(view:instanceFor("root") == root and root.Parent == view.content)
+						assert(view:instanceFor("hello") == hello and hello.Parent and hello.Text == "Hello")
+						assert(view:instanceFor("sibling") == sibling and sibling.Parent)
+						assert(#emitted == 1 and #emitted[1] == 1)
+						local issue = emitted[1][1]
+						assert(issue.code == "render-error" and issue.statementId == target)
+						assert(issue.component == "FailRoot" and issue.message == "Replacement failed")
+					end
+					view:edit(target .. ' = TextContent("Ready")')
+					assert(view:instanceFor(target).Text == "Ready")
+					assert(#emitted == 2 and #emitted[2] == 0)
+					if target == "root" then
+						assert(root.Parent == nil and view:instanceFor("hello") == nil)
+					else
+						assert(view:instanceFor("hello") == hello and view:instanceFor("sibling") == sibling)
+					end
+					view:destroy()
+				end
+			end,
+		},
+		{
 			name = "failed factory restores retained properties and clears its error on recovery",
 			check = function()
 				OpenUI.register("FallibleLabel", {

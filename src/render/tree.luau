@@ -117,6 +117,15 @@ local function dispose(entry: Entry)
 	end
 end
 
+local function retain(pass: Pass, entry: Entry)
+	for _, child in entry.children do
+		retain(pass, child)
+	end
+	if entry.exposed then
+		pass.instances[entry.element.id] = entry.exposed
+	end
+end
+
 local function update(
 	pass: Pass,
 	entry: Entry?,
@@ -126,6 +135,17 @@ local function update(
 	placement: Placement,
 	depth: number
 ): Entry
+	-- Draw incompatible replacements separately so a failed factory cannot
+	-- destroy the mounted subtree or remove its descendants from instanceFor.
+	if entry and (entry.element.id ~= element.id or entry.element.type ~= element.type) then
+		local replacement = update(pass, nil, element, parent, order, placement, depth)
+		if replacement.root then
+			dispose(entry)
+			return replacement
+		end
+		retain(pass, entry)
+		return entry
+	end
 	local driver = pass.driver
 	if not entry then
 		entry = {
@@ -239,11 +259,6 @@ local function update(
 					occurrences[base] = occurrence
 					local key = base .. "\0" .. tostring(occurrence)
 					local child = node.children[key]
-					if child and child.element.type ~= item.type then
-						dispose(child)
-						node.children[key] = nil
-						child = nil
-					end
 					usedChildren[key] = true
 					node.children[key] =
 						update(pass, child, item, container, nextOrder(), childPlacement, nested + 1)
@@ -426,17 +441,8 @@ local function update(
 			message = if ok then "Component must return a GuiObject" else tostring(root),
 		})
 		root = node.root
-		local function retain(child: Entry)
-			for _, descendant in child.children do
-				retain(descendant)
-			end
-			if child.exposed then
-				pass.instances[child.element.id] = child.exposed
-			end
-		end
 		if root then
-			retain(node)
-			pass.instances[element.id] = node.exposed or root
+			retain(pass, node)
 		else
 			dispose(node)
 			table.clear(node.parts)
@@ -512,7 +518,7 @@ function Tree.reconcile(
 	order: number?
 ): (Entry?, { [string]: InstanceLike }, { InstanceLike })
 	local pass: Pass = { driver = driver, instances = {}, focus = {}, remaining = 10000 }
-	if entry and (not root or entry.element.id ~= root.id or entry.element.type ~= root.type) then
+	if entry and not root then
 		dispose(entry)
 		entry = nil
 	end

@@ -5,7 +5,7 @@ local Json = require("./json")
 
 type Position = Model.Position
 type Value = Model.Value
-export type Token = { kind: string, value: Value, pos: Position, last: number, open: boolean? }
+export type Token = { kind: string, value: Value, pos: Position, last: number, stringSuffix: string? }
 export type Cursor = { offset: number, line: number, column: number, previous: string }
 
 local Lexer = {}
@@ -76,7 +76,7 @@ function Lexer.lookahead(source: string, offset: number, tokensOnly: boolean?): 
 	return "", nil
 end
 
-local function readString(source: string, start: number, quote: string): (string, number, boolean)
+local function readString(source: string, start: number, quote: string): (string, number, string?)
 	local parts = {}
 	local cursor = start + 1
 	while cursor <= #source do
@@ -84,7 +84,7 @@ local function readString(source: string, start: number, quote: string): (string
 		table.insert(parts, source:sub(cursor, special - 1))
 		local character = source:sub(special, special)
 		if character == quote then
-			return table.concat(parts), special + 1, false
+			return table.concat(parts), special + 1, nil
 		elseif character == "" then
 			break
 		end
@@ -92,6 +92,7 @@ local function readString(source: string, start: number, quote: string): (string
 		cursor = special + 2
 		if escaped == "" then
 			table.insert(parts, "\\")
+			return table.concat(parts), #source + 1, "\\" .. quote
 		elseif escaped == "u" and quote == '"' then
 			local decoded, nextByte = Json.unicode(source, cursor)
 			table.insert(parts, decoded or "u")
@@ -103,7 +104,7 @@ local function readString(source: string, start: number, quote: string): (string
 			)
 		end
 	end
-	return table.concat(parts), #source + 1, true
+	return table.concat(parts), #source + 1, quote
 end
 
 function Lexer.next(source: string, cursor: Cursor): Token?
@@ -113,7 +114,7 @@ function Lexer.next(source: string, cursor: Cursor): Token?
 		local following = source:sub(start + 1, start + 1)
 		local kind: string? = nil
 		local value: Value = nil
-		local open = false
+		local stringSuffix: string? = nil
 		local nextByte = start + 1
 		if character == "\n" then
 			kind = "\n"
@@ -121,7 +122,7 @@ function Lexer.next(source: string, cursor: Cursor): Token?
 			nextByte = source:find("\n", start, true) or #source + 1
 		elseif character == '"' or character == "'" then
 			kind = "literal"
-			value, nextByte, open = readString(source, start, character)
+			value, nextByte, stringSuffix = readString(source, start, character)
 		elseif
 			character:match("%d")
 			or (character == "-" and following:match("%d") and not valueTokens[cursor.previous])
@@ -182,7 +183,7 @@ function Lexer.next(source: string, cursor: Cursor): Token?
 			if kind ~= "\n" then
 				cursor.previous = kind
 			end
-			return { kind = kind, pos = pos, value = value, last = nextByte - 1, open = open or nil }
+			return { kind = kind, pos = pos, value = value, last = nextByte - 1, stringSuffix = stringSuffix }
 		end
 	end
 	return nil

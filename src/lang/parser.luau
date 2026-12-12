@@ -228,7 +228,7 @@ local function build(
 	}
 end
 
-local function advance(self: Parser, final: boolean): Program
+local function advance(self: Parser, final: boolean, completeSource: boolean?): Program
 	local prepared = if self._framed then Source.prepare(self._source, final) else self._source
 	if self._framed and self._cursor.offset > 1 then
 		local prefixEnd = self._cursor.offset - 1
@@ -247,7 +247,7 @@ local function advance(self: Parser, final: boolean): Program
 
 	local pending: Syntax.Segment? = nil
 	while self._cursor.offset <= #prepared do
-		local segment = Syntax.segment(prepared, self._cursor, final, self.library.unprefixed)
+		local segment = Syntax.segment(prepared, self._cursor, final, self.library.unprefixed, completeSource)
 		if segment.next then
 			self._cursor = segment.next
 			self._limited = self._limited or segment.limited
@@ -272,8 +272,8 @@ local function advance(self: Parser, final: boolean): Program
 	return build(self, raw, order, hasText, incomplete, final, limited, pending)
 end
 
-local function protectedAdvance(self: Parser, final: boolean): Program
-	local success, program = pcall(advance, self, final)
+local function protectedAdvance(self: Parser, final: boolean, completeSource: boolean?): Program
+	local success, program = pcall(advance, self, final, completeSource)
 	if success then
 		return program
 	end
@@ -398,7 +398,7 @@ function Parser.merge(self: Parser, current: string, patch: string): string
 	local function read(text: string): Program
 		local parser = Parser.new(self.library)
 		parser._source, parser._framed = text, true
-		return parser:finishProgram()
+		return protectedAdvance(parser, true, true)
 	end
 	local old, changes = read(current), read(patch)
 	local raw, order = old.raw, old.order

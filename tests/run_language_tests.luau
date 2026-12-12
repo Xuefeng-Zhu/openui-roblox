@@ -370,6 +370,47 @@ $draft = "saved"]]
 			end,
 		},
 		{
+			name = "A sibling edit preserves a statement finished with implicit brackets",
+			check = function()
+				local runtime = OpenUI.Runtime.new({ library = Support.library })
+				local start = 'root = Stack([body])\nbody = Stack([Text("Old")'
+				runtime:push(start)
+				assert(runtime:finish().incomplete)
+				local edited = runtime:merge('root = Stack([body, extra])\nextra = Text("New")')
+				local batch = parser():parse(
+					'root = Stack([body, extra])\nbody = Stack([Text("Old")])\nextra = Text("New")'
+				)
+				Support.equal(root(edited), root(batch), "Rendered sibling edit")
+				assert(#edited.errors == 0 and #edited.unresolved == 0 and not edited.incomplete)
+			end,
+		},
+		{
+			name = "A sibling edit preserves a truncated string and a trailing escape",
+			check = function()
+				for _, pair in
+					{
+						{ 'body = Text("Old', 'body = Text("Old")' },
+						{ [[body = Text('Old\]], [[body = Text('Old\\')]] },
+					}
+				do
+					local runtime = OpenUI.Runtime.new({ library = Support.library })
+					runtime:push("root = Stack([body])\n" .. pair[1])
+					local settled = runtime:finish()
+					assert(settled.incomplete)
+					local edited = runtime:merge('root = Stack([body, extra])\nextra = Text("New")')
+					local batch =
+						parser():parse("root = Stack([body, extra])\n" .. pair[2] .. '\nextra = Text("New")')
+					Support.equal(root(edited), root(batch), "Rendered sibling edit")
+					Support.equal(
+						root(edited).props.children[1],
+						root(settled).props.children[1],
+						"Original text"
+					)
+					assert(#edited.errors == 0 and #edited.unresolved == 0 and not edited.incomplete)
+				end
+			end,
+		},
+		{
 			name = "Yielding queries are independent and discard stale results",
 			check = function()
 				local pending: thread? = nil

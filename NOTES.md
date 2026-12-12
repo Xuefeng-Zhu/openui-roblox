@@ -106,3 +106,4 @@ The parser benchmark processed 636 chunks in 645 ms. The native mock benchmark p
 ## Round 7 fixes
 
 - Query and mutation arguments and deferred `@Set` values now send evaluator errors through the same host diagnostics as rendered expressions. A successful reevaluation clears the diagnostic. The official tool and `@Set` paths use an evaluation context without the root error reporter. [Evaluation context](https://github.com/thesysdev/openui/blob/1d575349/packages/react-lang/src/hooks/useOpenUIState.ts#L192-L206) · [Native regression](tests/run_integrations.luau)
+- Edit merges now write the parser's implicit quotes and brackets into retained source before joining the statements. This preserves a child from a truncated response when an edit adds a sibling. [Language regressions](tests/run_language_tests.luau)

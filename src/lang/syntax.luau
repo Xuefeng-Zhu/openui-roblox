@@ -217,13 +217,13 @@ function Syntax.segment(
 	source: string,
 	from: Cursor,
 	final: boolean,
-	unprefixed: { [string]: boolean }
+	unprefixed: { [string]: boolean },
+	completeSource: boolean?
 ): Segment
 	local cursor = table.clone(from)
 	local tokens: { Token } = {}
 	local brackets: { string } = {}
 	local branches: { boolean } = {}
-	local openString = false
 	local nextCursor: Cursor? = nil
 	while true do
 		local token = Lexer.next(source, cursor)
@@ -284,10 +284,10 @@ function Syntax.segment(
 			end
 		end
 		table.insert(tokens, token)
-		openString = openString or token.open == true
 	end
-	local incomplete = openString or #brackets > 0
 	local tail = tokens[#tokens]
+	local stringSuffix = if tail then tail.stringSuffix else nil
+	local incomplete = stringSuffix ~= nil or #brackets > 0
 	local last = if tail then tail.last else from.offset
 	local growingState: string? = nil
 	if not final and tail and tail.kind == "state" and last == #source then
@@ -305,6 +305,13 @@ function Syntax.segment(
 		table.insert(tokens, { kind = brackets[index], pos = pos, value = nil, last = last })
 	end
 	local statement, limited = parse(tokens, source, unprefixed)
+	if statement and incomplete and completeSource then
+		-- Keep the same implicit terminators when this statement is followed by another one.
+		statement.source ..= stringSuffix or ""
+		for index = #brackets, 1, -1 do
+			statement.source ..= brackets[index]
+		end
+	end
 	return {
 		statement = statement,
 		next = nextCursor,

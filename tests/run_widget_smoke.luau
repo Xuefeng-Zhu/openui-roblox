@@ -79,19 +79,24 @@ component = function(name, depth)
 	return name .. "(" .. table.concat(arguments, ", ") .. ")"
 end
 
+local function mountWidgets()
+	local env = Mock.new()
+	local view = OpenUI.mount(env.Instance.new("Frame"), { env = env, library = library })
+	local errors = {}
+	view.errors:Connect(function(diagnostics)
+		for _, diagnostic in diagnostics do
+			table.insert(errors, diagnostic.message)
+		end
+	end)
+	return view, env, errors
+end
+
 return function(): Support.Counts
 	local cases = {}
 	table.insert(cases, {
 		name = "Nullable tags and a following sibling",
 		check = function()
-			local env = Mock.new()
-			local view = OpenUI.mount(env.Instance.new("Frame"), { env = env, library = library })
-			local errors = {}
-			view.errors:Connect(function(diagnostics)
-				for _, diagnostic in diagnostics do
-					table.insert(errors, diagnostic.message)
-				end
-			end)
+			local view, _, errors = mountWidgets()
 			view:setResponse([[
 root = Stack([tags, null, ok])
 tags = TagBlock(["A", null, "B"])
@@ -107,6 +112,82 @@ ok = TextContent("OK")
 			assert(table.concat(labels, ",") == "A,B")
 			local sibling = view:instanceFor("ok")
 			assert(sibling.Visible and sibling.Text == "OK")
+			view:destroy()
+		end,
+	})
+	table.insert(cases, {
+		name = "Nullable gallery shows both offline captions without an empty tile",
+		check = function()
+			local view, env, errors = mountWidgets()
+			view:push([[
+root = Stack([gallery, ok])
+gallery = ImageGallery([{src:"https://example.org/a.jpg",alt:"A"},null,{src:"https://example.org/b.jpg",alt:"B"}])
+ok = TextContent("OK")
+]])
+			local function checkGallery()
+				assert(#errors == 0, table.concat(errors, "\n"))
+				local tiles = {}
+				for _, child in view:instanceFor("gallery"):GetChildren() do
+					if child:IsA("GuiObject") then
+						table.insert(tiles, child)
+					end
+				end
+				assert(#tiles == 2)
+				table.sort(tiles, function(a, b)
+					return a.LayoutOrder < b.LayoutOrder
+				end)
+				for index, expected in { "A", "B" } do
+					local tile = tiles[index]
+					assert(tile.Visible and tile.Size.Y.Offset > 0)
+					local photo = assert(tile:FindFirstChildOfClass("ImageLabel"))
+					assert(photo:GetAttribute("Alt") == expected and photo.Image == "")
+					local caption = assert(tile:FindFirstChildOfClass("TextLabel"))
+					assert(caption.Visible and caption.Text == expected)
+				end
+				local sibling = view:instanceFor("ok")
+				assert(sibling.Visible and sibling.Text == "OK")
+			end
+			env.tick()
+			checkGallery()
+			view:finish()
+			checkGallery()
+			view:destroy()
+		end,
+	})
+	table.insert(cases, {
+		name = "Nullable slider drags the second of two thumbs without inserting a minimum",
+		check = function()
+			local view, env, errors = mountWidgets()
+			view:push([[
+root = Stack([level, ok])
+level = Slider("score", "discrete", 0, 10, 1, [1, null, 3], "Scores")
+ok = TextContent("OK")
+]])
+			local function checkSlider(second: number)
+				assert(#errors == 0, table.concat(errors, "\n"))
+				local track = view:instanceFor("level")
+				assert(track.Thumb_1.Position.X.Scale == 0.1)
+				assert(track.Thumb_2.Position.X.Scale == second / 10)
+				assert(not track:FindFirstChild("Thumb_3"))
+				assert(track.Parent.Amount.Text == "Scores  ·  1 – " .. second)
+				local sibling = view:instanceFor("ok")
+				assert(sibling.Visible and sibling.Text == "OK")
+				return track
+			end
+			env.tick()
+			checkSlider(3)
+			view:finish()
+			local track = checkSlider(3)
+			track.AbsoluteSize = env.Vector2.new(100, 36)
+			local touch = { UserInputType = env.Enum.UserInputType.Touch, Position = env.Vector2.new(30, 0) }
+			track.InputBegan:Fire(touch)
+			env.tick()
+			touch.Position = env.Vector2.new(40, 0)
+			env.UserInputService.InputChanged:Fire(touch)
+			env.UserInputService.InputEnded:Fire(touch)
+			env.tick()
+			checkSlider(4)
+			Support.equal(view:getState().forms[""].score.value, { 1, 4 }, "Edited slider values")
 			view:destroy()
 		end,
 	})

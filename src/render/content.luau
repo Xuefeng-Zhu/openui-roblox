@@ -274,7 +274,7 @@ local function collection(ctx: Context): any
 		HorizontalFlex = if row then env.Enum.UIFlexAlignment.Fill else env.Enum.UIFlexAlignment.None,
 	})
 	ctx.mount("header", p.header, root)
-	ctx.mount("items", p.items or p.rows or p.tags or p.images, root, if row then { flex = true } else nil)
+	ctx.mount("items", p.items or p.rows or p.tags, root, if row then { flex = true } else nil)
 	ctx.mount("footer", p.footer, root)
 	if p.action then
 		UI.button(ctx, "Action", root, "View details", function()
@@ -373,7 +373,18 @@ end
 mapping.ImageBlock = function(ctx)
 	return image(ctx, "root", nil, ctx.props.src, ctx.props.alt, 182)
 end
-mapping.ImageGallery = collection
+mapping.ImageGallery = function(ctx)
+	local root = stack(ctx)
+	local images = ctx.props.images
+	if Model.isArray(images) then
+		for index, item in images do
+			if Model.isObject(item) then
+				image(ctx, "Photo_" .. index, root, item.src, item.alt, 126, index)
+			end
+		end
+	end
+	return root
+end
 mapping.Tag = tag
 mapping.TagBlock = collection
 mapping.Icon = function(ctx)

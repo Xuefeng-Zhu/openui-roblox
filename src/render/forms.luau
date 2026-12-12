@@ -283,7 +283,9 @@ local function slider(ctx: Context): any
 	local value, write, issue = bind(ctx, props.defaultValue or { min })
 	local amounts: { number } = {}
 	for _, item in if Model.isArray(value) then value else {} do
-		table.insert(amounts, math.clamp(tonumber(item) or min, min, max))
+		if not Model.isNull(item) then
+			table.insert(amounts, math.clamp(tonumber(item) or min, min, max))
+		end
 	end
 	if #amounts == 0 then
 		amounts[1] = min

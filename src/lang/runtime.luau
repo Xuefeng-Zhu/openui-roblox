@@ -38,6 +38,7 @@ type Data = {
 	finished: boolean,
 	generation: number,
 	_lastErrors: { Diagnostic },
+	_setErrors: { [Model.Node]: { Diagnostic } },
 }
 
 local Runtime = {}
@@ -65,11 +66,19 @@ local function notifyErrors(self: Runtime, errors: { Diagnostic })
 end
 
 local function publish(self: Runtime): Result
+	local diagnostics = if self.finished then self.tools:errors() else nil
+	if diagnostics then
+		for _, problems in self._setErrors do
+			for _, problem in problems do
+				table.insert(diagnostics, problem)
+			end
+		end
+	end
 	local frame = self.parser:evaluate(
 		self.program,
 		self.store.values,
 		if self.finished then self.tools:values() else nil,
-		if self.finished then self.tools:errors() else nil
+		diagnostics
 	)
 	local previous = self.frame
 	self.frame = frame
@@ -102,6 +111,7 @@ function Runtime.new(options: Options?): Runtime
 		finished = false,
 		generation = 0,
 		_lastErrors = {},
+		_setErrors = {},
 	}
 	local self: Runtime = setmetatable(data, Runtime)
 	self.tools = Tools.new(settings.tools or {}, function()
@@ -121,6 +131,7 @@ function Runtime.begin(self: Runtime)
 	self.source = ""
 	self.finished = false
 	self.generation += 1
+	table.clear(self._setErrors)
 	self.program = self.parser:pushProgram("")
 	notifyErrors(self, {})
 end
@@ -247,17 +258,23 @@ function Runtime.press(
 		return false, nil
 	end
 	local completed = Actions.dispatch(action, scope, {
-		set = function(name, value)
-			self:set(name, value)
+		set = function(name, deferred)
+			local current = evaluator(self)
+			local value = current.deferred(deferred)
+			local expression = deferred.expression
+			local errorsChanged = not Model.equal(self._setErrors[expression] or {}, current.errors)
+			self._setErrors[expression] = if #current.errors > 0 then current.errors else nil
+			if self.store:write(name, value) then
+				stateChanged(self)
+			elseif errorsChanged then
+				publish(self)
+			end
 		end,
 		reset = function(name)
 			self:reset(name)
 		end,
 		run = function(name)
 			return self.tools:run(name)
-		end,
-		resolve = function(value)
-			return evaluator(self).deferred(value)
 		end,
 		formState = function(form)
 			return self.store:formState(form)

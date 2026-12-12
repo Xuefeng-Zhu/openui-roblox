@@ -36,6 +36,7 @@ type Query = {
 	inputs: { Value }?,
 	version: number,
 	error: Diagnostic?,
+	argumentErrors: { Diagnostic }?,
 	timer: Timer?,
 }
 type Mutation = {
@@ -43,6 +44,7 @@ type Mutation = {
 	generation: number,
 	value: Object,
 	error: Diagnostic?,
+	argumentErrors: { Diagnostic }?,
 }
 type Data = {
 	options: Options,
@@ -92,6 +94,7 @@ function Tools.pause(self: Tools)
 	self.active = false
 	for _, query in self.queries do
 		cancelTimer(query)
+		query.argumentErrors = nil
 		if query.loading then
 			query.generation += 1
 			query.loading = false
@@ -99,6 +102,7 @@ function Tools.pause(self: Tools)
 		end
 	end
 	for _, mutation in self.mutations do
+		mutation.argumentErrors = nil
 		if mutation.value.status == "loading" then
 			mutation.generation += 1
 			mutation.value = idle("idle")
@@ -158,8 +162,13 @@ function Tools.errors(self: Tools): { Diagnostic }
 	if program then
 		for _, name in program.order do
 			local tool = self.queries[name] or self.mutations[name]
-			if tool and tool.error then
-				table.insert(problems, tool.error)
+			if tool then
+				for _, problem in tool.argumentErrors or {} do
+					table.insert(problems, problem)
+				end
+				if tool.error then
+					table.insert(problems, tool.error)
+				end
 			end
 		end
 	end
@@ -336,13 +345,21 @@ function Tools.refresh(self: Tools, requested: string?)
 			for index, name in reads.state do
 				watched[index] = Values.normalize(state[name])
 			end
-			local name, args, seconds = arguments(self.evaluator(), program.byName[id])
+			local evaluator = self.evaluator()
+			local name, args, seconds = arguments(evaluator, program.byName[id])
+			local errorsChanged = not Model.equal(query.argumentErrors or {}, evaluator.errors)
+			query.argumentErrors = evaluator.errors
 			local inputs = { name, args, versions, watched }
 			if not Model.equal(inputs, query.inputs) then
 				query.inputs = inputs
 				start(self, program.byName[id], query, name, args, seconds)
-			elseif not query.loading then
-				schedule(self, id, query, query.generation, seconds)
+			else
+				if not query.loading then
+					schedule(self, id, query, query.generation, seconds)
+				end
+				if errorsChanged then
+					self.changed()
+				end
 			end
 		end
 	until not self.dirty or self.program ~= program
@@ -366,7 +383,9 @@ function Tools.run(self: Tools, name: string): boolean
 		return false
 	end
 	local statement = program.byName[name]
-	local tool, args = arguments(self.evaluator(), statement)
+	local evaluator = self.evaluator()
+	local tool, args = arguments(evaluator, statement)
+	mutation.argumentErrors = evaluator.errors
 	mutation.generation += 1
 	local generation = mutation.generation
 	mutation.value, mutation.error = idle("loading"), nil

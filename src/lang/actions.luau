@@ -12,10 +12,9 @@ export type Event = {
 }
 
 type Driver = {
-	set: (string, Model.Value) -> (),
+	set: (string, Model.Deferred) -> (),
 	reset: (string) -> (),
 	run: (string) -> boolean,
-	resolve: (Model.Deferred) -> Model.Value,
 	emit: (Event) -> (),
 	formState: (string?) -> Model.Object,
 	active: () -> boolean,
@@ -34,7 +33,7 @@ function Actions.dispatch(action: Model.Action, scope: string?, driver: Driver):
 		end
 		local name, args = step.name, step.args
 		if name == "Set" and step.deferred then
-			driver.set(args[1], driver.resolve(step.deferred))
+			driver.set(args[1], step.deferred)
 		elseif name == "Reset" then
 			for _, target in args do
 				driver.reset(target)

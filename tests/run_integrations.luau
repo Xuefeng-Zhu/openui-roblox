@@ -12,6 +12,83 @@ return function(): Support.Counts
 	inventory(OpenUI)
 	return Support.run("Native integration", {
 		{
+			name = "dynamic Percent errors reach the host from text, tools and deferred Set",
+			check = function()
+				local library = OpenUI.LibrarySpec.extend(OpenUI.getLibrary(), {
+					schema = {
+						functions = {
+							Percent = {
+								params = {
+									properties = { value = { type = "number" } },
+									required = { "value" },
+								},
+								returns = { type = "string" },
+							},
+						},
+					},
+				})
+				local cases = {
+					{ [[line = TextContent(@Percent($bad))]], "line", "/text/value" },
+					{
+						[[lookup = Query("echo", { text: @Percent($bad) })
+line = TextContent(lookup)]],
+						"lookup",
+						"/text/value",
+					},
+					{
+						[[save = Mutation("echo", { text: @Percent($bad) })
+line = Button("Save", @Run(save))]],
+						"save",
+						"/text/value",
+						true,
+					},
+					{ [[line = Button("Set", @Set($result, @Percent($bad)))]], "line", "/value", true },
+				}
+				for _, case in cases do
+					local env = Mock.new()
+					local emitted: { { OpenUI.Diagnostic } } = {}
+					local view = OpenUI.mount(env.Instance.new("Frame"), {
+						env = env,
+						library = library,
+						functions = {
+							Percent = function(params)
+								return tostring(params.value) .. "%"
+							end,
+						},
+						tools = {
+							provider = {
+								echo = function(args)
+									return if type(args.text) == "string" then args.text else "pending"
+								end,
+							},
+						},
+					})
+					view.errors:Connect(function(errors)
+						table.insert(emitted, errors)
+					end)
+					view:setResponse('root = Stack([line])\n$bad = "x"\n' .. case[1])
+					for _ = 1, 2 do
+						if case[4] then
+							Mock.click(assert(view:instanceFor("line")))
+						end
+						env.tick()
+						assert(#emitted == 1 and #emitted[1] == 1, case[2])
+						local issue = emitted[1][1]
+						assert(issue.source == "runtime" and issue.code == "runtime-error")
+						assert(issue.component == "Percent" and issue.statementId == case[2])
+						assert(issue.position and issue.path == case[3] and issue.message ~= "")
+					end
+					view:setState({ state = { ["$bad"] = 25 }, forms = {} })
+					if case[4] then
+						Mock.click(assert(view:instanceFor("line")))
+					end
+					env.tick()
+					assert(#emitted == 2 and #emitted[2] == 0, case[2])
+					view:destroy()
+				end
+			end,
+		},
+		{
 			name = "failed factory restores retained properties and clears its error on recovery",
 			check = function()
 				OpenUI.register("FallibleLabel", {

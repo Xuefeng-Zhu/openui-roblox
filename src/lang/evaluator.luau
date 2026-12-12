@@ -266,6 +266,7 @@ function Evaluator.new(options: Options)
 				props[key] = Model.binding(source.name)
 				continue
 			end
+			local errorsBefore = #diagnostics
 			local value = if source then evaluate(source, child, depth) else Model.omit
 			local checked = parameter(value, rule, child, source or node, true)
 			if
@@ -277,7 +278,7 @@ function Evaluator.new(options: Options)
 			elseif checked.value ~= Model.omit then
 				props[key] = checked.value
 			elseif sig.required[key] then
-				if source and not checked.bad then
+				if source and #diagnostics == errorsBefore then
 					report(child, source, "Required prop " .. key .. " evaluated to null")
 				end
 				return Model.omit

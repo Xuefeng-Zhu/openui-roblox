@@ -110,14 +110,16 @@ line = Button("Save", @Run(save))]],
 					local ok, issue = pcall(OpenUI.register, name, { type = "object" }, factory)
 					assert(not ok and tostring(issue):find(name, 1, true))
 				end
-				for _, property in {
-					{ type = "bogus" },
-					{ type = { "number", "bogus" } },
-					{ type = "array", items = { type = "bogus" } },
-					{ anyOf = { { type = "string" }, false } },
-					{ type = "integer", default = 1.5 },
-					{ type = "object", required = { "missing" } },
-				} do
+				for _, property in
+					{
+						{ type = "bogus" },
+						{ type = { "number", "bogus" } },
+						{ type = "array", items = { type = "bogus" } },
+						{ anyOf = { { type = "string" }, false } },
+						{ type = "integer", default = 1.5 },
+						{ type = "object", required = { "missing" } },
+					}
+				do
 					local ok, issue = pcall(OpenUI.register, "CheckedSlot", {
 						type = "object",
 						properties = { item = property },

@@ -6,6 +6,7 @@ local Validation = require("./validation")
 
 type Object = Model.Object
 type Value = Model.Value
+type PreviousDefault = { default: Value, value: Value }
 
 export type Field = {
 	name: string,
@@ -18,7 +19,7 @@ export type Field = {
 type Data = {
 	values: Object,
 	defaults: Object,
-	provisional: { [string]: boolean },
+	provisional: { [string]: PreviousDefault },
 	touched: { [string]: boolean },
 	formValues: { [string]: Object },
 	fields: { [Field]: boolean },
@@ -48,23 +49,23 @@ function State.new(values: Object?, forms: { [string]: Object }?): State
 	}, State)
 end
 
-local function removeProvisional(self: State, name: string)
-	self.defaults[name], self.provisional[name] = nil, nil
+local function removeProvisional(self: State, name: string, previous: PreviousDefault)
+	self.defaults[name], self.provisional[name] = previous.default, nil
 	if not self.touched[name] then
-		self.values[name] = nil
+		self.values[name] = previous.value
 	end
 end
 
 function State.discardProvisional(self: State)
-	for name in self.provisional do
-		removeProvisional(self, name)
+	for name, previous in self.provisional do
+		removeProvisional(self, name, previous)
 	end
 end
 
 function State.applyDefaults(self: State, defaults: Object, streaming: boolean?)
 	for name, value in defaults do
-		if streaming and self.defaults[name] == nil then
-			self.provisional[name] = true
+		if streaming and not self.provisional[name] then
+			self.provisional[name] = { default = self.defaults[name], value = self.values[name] }
 		end
 		self.defaults[name] = value
 		if not self.touched[name] then
@@ -73,9 +74,11 @@ function State.applyDefaults(self: State, defaults: Object, streaming: boolean?)
 	end
 	for name in self.defaults do
 		if defaults[name] == nil then
-			if self.provisional[name] then
-				removeProvisional(self, name)
-			else
+			local previous = self.provisional[name]
+			if previous then
+				removeProvisional(self, name, previous)
+			end
+			if self.defaults[name] ~= nil then
 				-- A settled store key persists when an edit removes its declaration.
 				self.defaults[name] = Model.null
 			end

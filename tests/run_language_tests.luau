@@ -121,6 +121,18 @@ still outside")]]
 			end,
 		},
 		{
+			name = "a discarded stream default restores the previous settled value",
+			check = function()
+				local runtime = OpenUI.Runtime.new({ library = Support.library })
+				runtime:mount('root = Text($visible)\n$visible = "settled"')
+				runtime:push('root = Text($visible)\n$visible = "stray"\n')
+				assert(runtime:snapshot().state["$visible"] == "stray")
+				runtime:push('```openui\nroot = Text("inside")\n```')
+				assert(root(runtime:finish()).props.text == "inside")
+				assert(runtime:snapshot().state["$visible"] == "settled")
+			end,
+		},
+		{
 			name = "Stored message framing handles retries and preserves trailing section text",
 			check = function()
 				local source =

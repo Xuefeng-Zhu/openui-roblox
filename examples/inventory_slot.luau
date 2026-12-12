@@ -15,7 +15,13 @@ return function(OpenUI: any)
 		required = { "item" },
 	}, function(ctx: any)
 		local env, theme, props = ctx.env, ctx.theme, ctx.props
-		local count, write = ctx.bind("quantity", { name = ctx.id, value = props.quantity })
+		local count = props.quantity
+		local write: ((any) -> ())? = nil
+		if type(count) == "table" and type(count.name) == "string" then
+			count, write = ctx.bind("quantity", { name = ctx.id, value = count })
+		end
+		local hasAction = props.action ~= nil and props.action ~= OpenUI.null
+		local enabled = ctx.actionsEnabled and (write ~= nil or hasAction)
 		local root = ctx.part("root", "Frame", {
 			Size = env.UDim2.new(1, 0, 0, 0),
 			AutomaticSize = env.Enum.AutomaticSize.Y,
@@ -24,17 +30,26 @@ return function(OpenUI: any)
 		ctx.part("Layout", "UIListLayout", { SortOrder = env.Enum.SortOrder.LayoutOrder }, root)
 		local button = ctx.part("Choose", "TextButton", {
 			Size = env.UDim2.new(1, 0, 0, 36),
-			BackgroundColor3 = theme.accent,
-			TextColor3 = theme.onAccent,
+			BackgroundColor3 = if write or hasAction then theme.accent else theme.raised,
+			TextColor3 = if write or hasAction then theme.onAccent else theme.text,
 			TextSize = theme.textSize,
-			Selectable = true,
+			Active = enabled,
+			Interactable = enabled,
+			AutoButtonColor = enabled,
+			Selectable = enabled,
 			Text = props.item .. " ×" .. tostring(tonumber(count) or 0),
 		}, root)
-		ctx.listen("Choose", button.Activated, function()
-			write((tonumber(count) or 0) + 1)
-			ctx.dispatch(props.action, props.item, false)
-		end)
-		ctx.focus(button)
+		if enabled then
+			ctx.listen("Choose", button.Activated, function()
+				if write then
+					write((tonumber(count) or 0) + 1)
+				end
+				if hasAction then
+					ctx.dispatch(props.action, props.item, false)
+				end
+			end)
+			ctx.focus(button)
+		end
 		ctx.expose(button)
 		ctx.mount("details", props.details, root)
 		return root

@@ -1,11 +1,15 @@
 --!strict
 
 local OpenUI = require("../src")
+local DemoReplays = require("../examples/studio-demo/DemoReplays")
+local DemoTools = require("../examples/studio-demo/DemoTools")
+local Harness = require("./mock/chat")
 local Mock = require("./mock/roblox")
 local Support = require("./support")
 local inventory = require("../examples/inventory_slot")
 
 return function(): Support.Counts
+	inventory(OpenUI)
 	return Support.run("Native integration", {
 		{
 			name = "failed factory restores retained properties and clears its error on recovery",
@@ -152,7 +156,6 @@ quantity = TextContent(stock.label)
 		{
 			name = "custom factory receives slots, fields, actions, theme and active prompt schema",
 			check = function()
-				inventory(OpenUI)
 				local env = Mock.new()
 				local events = {}
 				local view = OpenUI.mount(env.Instance.new("Frame"), {
@@ -176,6 +179,44 @@ details = TextContent("Cargo inventory")
 				assert(view:getState().state["$count"] == 3 and #events == 1)
 				assert(view:instanceFor("slot") == button and button.Text == "Fuel cell ×3")
 				view:destroy()
+			end,
+		},
+		{
+			name = "supply shop replay keeps the provider stock and count clicks stay local",
+			check = function()
+				local tools = DemoTools.create()
+				local replay, turns, actions = DemoReplays.inventory, 0, {}
+				local host = Harness.new({
+					mode = "offline",
+					interval = 0,
+					tools = tools,
+					replay = function()
+						turns += 1
+						return replay.chunks
+					end,
+				})
+				local player = {}
+				local chat = host:client(player, {
+					viewOptions = {
+						onAction = function(event)
+							table.insert(actions, event)
+						end,
+					},
+				})
+				assert(chat:send(replay.prompt))
+				host:tick()
+				local view = assert(chat.lastReply).view
+				local count = assert(view:instanceFor("medKitSlot"))
+				assert(count.Text == "Med kit ×8" and not count.Interactable)
+				count.Activated:Fire()
+				host:tick()
+				assert(count.Text == "Med kit ×8" and turns == 1 and #actions == 0)
+				Mock.click(view:instanceFor("reserveButton"))
+				host:tick()
+				assert(tools.get_inventory.run(player).medKits == 7)
+				assert(count.Text == "Med kit ×7" and turns == 1 and #actions == 0)
+				chat:destroy()
+				host.server:destroy()
 			end,
 		},
 	})

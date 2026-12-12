@@ -303,6 +303,42 @@ plain = Button("Continue")
 			end,
 		},
 		{
+			name = "signup validates both fields and submits only the signup form",
+			check = function()
+				local env, events = Mock.new(), {}
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env })
+				view.action:Connect(function(event)
+					table.insert(events, event)
+				end)
+				view:setResponse([[
+root = Stack([signup, other])
+signup = Form("signup", Buttons([join]), [FormControl("Name", person), FormControl("Email", email)])
+person = Input("name", "", "text", {required: true})
+email = Input("email", "", "text", {email: true}, "invalid")
+join = Button("Join", Action([@ToAssistant("Join")]))
+other = Form("other", Buttons([Button("Save")]), [FormControl("Note", note)])
+note = Input("note", "", "text", {}, "draft")
+]])
+				local function submit()
+					Mock.click(assert(view:instanceFor("join")))
+					env.tick()
+				end
+				submit()
+				assert(#events == 0)
+				for _, id in { "person", "email" } do
+					assert(view:instanceFor(id).Parent:FindFirstChild("ValidationError"))
+				end
+				Mock.typeText(view:instanceFor("person"), "Ada")
+				Mock.typeText(view:instanceFor("email"), "ada@example.org")
+				submit()
+				assert(#events == 1 and view:getState().forms.other.note.value == "draft")
+				local state = events[1].formState
+				assert(state.other == nil and state.signup.name.value == "Ada")
+				assert(state.signup.email.value == "ada@example.org")
+				view:destroy()
+			end,
+		},
+		{
 			name = "native submit validates all nine rules and Enter submits the corrected form",
 			check = function()
 				local env = Mock.new()

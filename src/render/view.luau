@@ -290,16 +290,21 @@ function View._render(self: View)
 	end
 end
 
+function View._flush(self: View)
+	cancelFrame(self)
+	perform(self, function()
+		flushChunks(self)
+	end)
+	self:_render()
+end
+
 function View._schedule(self: View)
 	if self._processing or self._cancel or self._disposed then
 		return
 	end
 	self._cancel = self.env.schedule(function()
 		self._cancel = nil
-		perform(self, function()
-			flushChunks(self)
-		end)
-		self:_render()
+		self:_flush()
 	end)
 end
 

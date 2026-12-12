@@ -313,6 +313,71 @@ submit = Button("Submit", Action([
 			end,
 		},
 		{
+			name = "chat presents each delta and commits only a completed stream",
+			check = function()
+				local chunks = { "root = Stack([title])\n", 'title = TextContent("Online', ' now")' }
+				for _, interrupted in { false, true } do
+					local http = WebStream.new(function() end)
+					local host = Harness.new({
+						baseURL = "https://provider.invalid/v1",
+						model = "mock",
+						httpService = http,
+						webStreamType = WebStream.RawStream,
+						runService = studio,
+						getApiKey = function()
+							return "provider-test"
+						end,
+					})
+					local player = {}
+					local chat, remotes = host:client(player)
+					local completions, failure = 0, nil
+					remotes.done.OnClientEvent:Connect(function()
+						completions += 1
+					end)
+					remotes.error.OnClientEvent:Connect(function(_, _, code)
+						failure = code
+					end)
+					assert(chat:send("Show status"))
+					local stream = assert(http.clients[1])
+					local view = chat.views[1].view
+					stream:open()
+					for index, chunk in chunks do
+						stream:receive(event(chunk))
+						host:tick()
+						assert(chat.active and not view._runtime.finished and completions == 0)
+						assert(view:instanceFor("root"))
+						local title = view:instanceFor("title")
+						if index == 1 then
+							assert(not title and #view._runtime.frame.root.props.children == 0)
+						else
+							assert(
+								title.Visible
+									and title.Text == (if index == 2 then "Online" else "Online now")
+							)
+						end
+					end
+					if interrupted then
+						stream:finish()
+					else
+						stream:receive("data: [DONE]\n\n")
+					end
+					host:tick()
+					assert(not chat.active and view:instanceFor("title").Text == "Online now")
+					local messages = host.server.states[player].history:messages()
+					if interrupted then
+						assert(failure == "incomplete_response" and chat.errorBanner.Visible)
+						assert(completions == 0 and #messages == 0)
+						assert(not view._runtime.finished, "Interrupted reply was finalized")
+					else
+						assert(not failure and completions == 1 and view._runtime.finished)
+						assert(#messages == 2 and messages[2].content == table.concat(chunks))
+					end
+					chat:destroy()
+					host.server:destroy()
+				end
+			end,
+		},
+		{
 			name = "default Studio stream paints a visible label before provider completion without a relay",
 			check = function()
 				local http = WebStream.new(function(spec)

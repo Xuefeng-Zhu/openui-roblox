@@ -297,7 +297,8 @@ function Chat._failure(self: Chat, turn: Turn, message: string, invalidResponse:
 		if invalidResponse then
 			turn.reply.view:reset()
 		else
-			turn.reply.view:finish()
+			-- Present pending text without enabling actions or starting tools.
+			turn.reply.view:_flush()
 		end
 	end
 	self.failed = turn

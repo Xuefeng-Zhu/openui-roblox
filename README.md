@@ -88,6 +88,7 @@ Choose `"light"`, `"dark"`, or a token override table such as `{ mode = "light",
 Call `OpenUI.register(name, schema, factory)` before mounting. A factory receives the current props, local state, active theme and injected Roblox environment. Use `ctx.part` to reuse native Instances, `ctx.mount` to render children, `ctx.bind` to register and write a field, `ctx.listen` for native events, and `ctx.dispatch` to run an action. Order positional props with `OpenUI.object(properties, keys)`. Generate the prompt with `OpenUI.Prompt.generate(view.library)` or `OpenUI.Prompt.generate(OpenUI.getLibrary())`. [InventorySlot example](examples/inventory_slot.luau)
 
 ## Verify locally
+[OpenUI Lang conformance](CONFORMANCE.md)
 
 ```sh
 lune run tests/run_all

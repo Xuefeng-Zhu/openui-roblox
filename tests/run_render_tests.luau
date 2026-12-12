@@ -364,6 +364,67 @@ plain = Button("Continue")
 			end,
 		},
 		{
+			name = "creating a ticket resets the fields and clears validation until the next submit",
+			check = function()
+				local env, rows = Mock.new(), {}
+				local reject = true
+				local view = OpenUI.mount(env.Instance.new("Frame"), {
+					env = env,
+					tools = {
+						provider = {
+							list_tickets = function()
+								return OpenUI.object({ rows = table.clone(rows) })
+							end,
+							create_ticket = function(args)
+								assert(not reject, "Create failed")
+								table.insert(
+									rows,
+									OpenUI.object({ title = args.title, priority = args.priority })
+								)
+								return OpenUI.object({ id = #rows })
+							end,
+						},
+					},
+				})
+				view:setResponse([[
+root = Stack([form, ticketsTable])
+$title = ""
+$priority = "medium"
+tickets = Query("list_tickets", {}, {rows: []})
+created = Mutation("create_ticket", {title: $title, priority: $priority})
+form = Form("create", Buttons([submit]), [FormControl("Title", title), FormControl("Priority", priority)])
+title = Input("title", "Ticket title", "text", {required: true}, $title)
+priority = Select("priority", [SelectItem("medium", "Medium"), SelectItem("high", "High")], null, null, $priority)
+submit = Button("Create", Action([@Run(created), @Run(tickets), @Reset($title, $priority)]), "primary")
+ticketsTable = Table([Col("Title", tickets.rows.title), Col("Priority", tickets.rows.priority)])
+]])
+				local title = view:instanceFor("title")
+				local submit = view:instanceFor("submit")
+				local function clickCreate()
+					Mock.click(submit)
+					env.tick()
+				end
+				clickCreate()
+				assert(title.Parent:FindFirstChild("ValidationError"))
+				Mock.typeText(title, "Fix airlock")
+				view._runtime:set("$priority", "high")
+				clickCreate()
+				assert(#rows == 0 and title.Text == "Fix airlock")
+				reject = false
+				clickCreate()
+				assert(#rows == 1 and rows[1].priority == "high")
+				assert(
+					view:instanceFor("ticketsTable"):FindFirstChild("Row_1_1_text", true).Text
+						== "Fix airlock"
+				)
+				assert(title.Text == "" and view:getState().state["$priority"] == "medium")
+				assert(title.Parent:FindFirstChild("ValidationError") == nil)
+				clickCreate()
+				assert(#rows == 1 and title.Parent:FindFirstChild("ValidationError"))
+				view:destroy()
+			end,
+		},
+		{
 			name = "an edit and state restore retain the mounted TextBox",
 			check = function()
 				local env = Mock.new()

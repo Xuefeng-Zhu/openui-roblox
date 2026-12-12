@@ -13,6 +13,7 @@ local Evaluator = require("../lang/evaluator")
 local LibrarySpec = require("../lang/library_spec")
 local Model = require("../lang/model")
 local Runtime = require("../lang/runtime")
+local State = require("../lang/state")
 local Signal = require("./signal")
 local Theme = require("./theme")
 local Tools = require("../lang/tools")
@@ -54,7 +55,7 @@ type Data = {
 	_disposed: boolean,
 	_processing: boolean,
 	_actionsPaused: boolean,
-	_validated: { [string]: boolean },
+	_validated: { [State.Field]: boolean },
 	_submitters: { [string]: { instance: any, callback: () -> () } },
 	_lastErrors: { Model.Diagnostic },
 }
@@ -159,7 +160,11 @@ local function render(self: View, diagnostics: { Model.Diagnostic })
 				end
 		end,
 		registerField = function(field)
-			return self._runtime:registerField(field)
+			local unregister = self._runtime:registerField(field)
+			return function()
+				self._validated[field] = nil
+				unregister()
+			end
 		end,
 		readField = function(field)
 			return self._runtime:readField(field)
@@ -168,7 +173,7 @@ local function render(self: View, diagnostics: { Model.Diagnostic })
 			self._runtime:writeField(field, value)
 		end,
 		fieldError = function(field)
-			if self._validated[field.scope or ""] then
+			if self._validated[field] then
 				return Validation.check(self._runtime:readField(field), field.rules)
 			end
 			return nil
@@ -178,7 +183,11 @@ local function render(self: View, diagnostics: { Model.Diagnostic })
 				return false
 			end
 			if submit then
-				self._validated[scope or ""] = true
+				for field in self._runtime.store.fields do
+					if field.scope == scope then
+						self._validated[field] = true
+					end
+				end
 			end
 			local completed = self._runtime:press(action, label, scope, submit)
 			if submit then
@@ -360,6 +369,14 @@ function View.mount(parent: any, options: Options?): View
 		end,
 		onFrame = function()
 			self:_schedule()
+		end,
+		onReset = function(name)
+			for field in self._validated do
+				if field.binding == name then
+					self._validated[field] = nil
+					self:_schedule()
+				end
+			end
 		end,
 		onEvent = function(event)
 			if self._disposed then

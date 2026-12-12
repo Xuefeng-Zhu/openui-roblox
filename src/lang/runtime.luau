@@ -23,6 +23,7 @@ export type Options = {
 	onFrame: ((Result) -> ())?,
 	onErrors: (({ Diagnostic }) -> ())?,
 	onEvent: ((Actions.Event) -> ())?,
+	onReset: ((string) -> ())?,
 	canDispatch: (() -> boolean)?,
 }
 
@@ -169,7 +170,11 @@ function Runtime.set(self: Runtime, name: string, value: Value)
 end
 
 function Runtime.reset(self: Runtime, name: string)
-	if self.store:reset(name) then
+	local changed = self.store:reset(name)
+	if self.options.onReset then
+		self.options.onReset(name)
+	end
+	if changed then
 		stateChanged(self)
 	end
 end

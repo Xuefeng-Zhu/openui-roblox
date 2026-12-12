@@ -23,6 +23,7 @@ export type Options = {
 	onFrame: ((Result) -> ())?,
 	onErrors: (({ Diagnostic }) -> ())?,
 	onEvent: ((Actions.Event) -> ())?,
+	onActionComplete: (({ Actions.Event }) -> ())?,
 	onReset: ((string) -> ())?,
 	canDispatch: (() -> boolean)?,
 }
@@ -257,6 +258,8 @@ function Runtime.press(
 	elseif not Model.isAction(action) then
 		return false, nil
 	end
+	local onEvent, onActionComplete = self.options.onEvent, self.options.onActionComplete
+	local events: { Actions.Event } = {}
 	local completed = Actions.dispatch(action, scope, {
 		set = function(name, deferred)
 			local current = evaluator(self)
@@ -280,8 +283,18 @@ function Runtime.press(
 			return self.store:formState(form)
 		end,
 		active = active,
-		emit = self.options.onEvent or function() end,
+		emit = function(event)
+			if onActionComplete then
+				table.insert(events, event)
+			end
+			if onEvent then
+				onEvent(event)
+			end
+		end,
 	})
+	if onActionComplete and #events > 0 and active() then
+		onActionComplete(events)
+	end
 	return completed, nil
 end
 

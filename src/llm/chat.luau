@@ -21,6 +21,7 @@ export type Options = {
 }
 export type SendOptions = { edit: boolean?, context: Model.Value? }
 type Reply = { view: Render.View, frame: any, id: string? }
+type FollowUp = { event: Actions.Event, reply: Reply }
 type Turn = {
 	id: string,
 	text: string,
@@ -54,6 +55,7 @@ type Data = {
 	editing: boolean,
 	active: Turn?,
 	failed: Turn?,
+	followUps: { FollowUp },
 	toolCalls: { [string]: ToolCall },
 	connections: { any },
 	closed: boolean,
@@ -210,6 +212,22 @@ local function invokeTool(self: Chat, name: string, args: Model.Object, kind: st
 	return Json.decode(call.result :: string)
 end
 
+function Chat._sendFollowUps(self: Chat)
+	while not self.closed and not self.active and #self.followUps > 0 do
+		local followUp = table.remove(self.followUps, 1) :: FollowUp
+		local event, reply = followUp.event, followUp.reply
+		local context = event.params.context
+		local edit = reply.id
+			and table.find(self.views, reply)
+			and (type(context) ~= "table" or context.edit ~= false)
+		self:_send(
+			event.humanFriendlyMessage,
+			Model.object({ action = context, form = event.formName, values = event.formState }),
+			if edit then reply else nil
+		)
+	end
+end
+
 local function replyFor(self: Chat): Reply
 	local frame = row(self, "AssistantMessage")
 	frame.LayoutOrder += 1
@@ -224,23 +242,17 @@ local function replyFor(self: Chat): Reply
 	options.onAction = nil
 	local view = Render.mount(frame, options)
 	local reply = { view = view, frame = frame, id = nil } :: Reply
-	view.action:Connect(function(event: Actions.Event)
-		if hostAction then
-			hostAction(event)
+	if hostAction then
+		view.action:Connect(hostAction)
+	end
+	view._onActionComplete = function(events)
+		for _, event in events do
+			if event.type == "continue_conversation" then
+				table.insert(self.followUps, { event = event, reply = reply })
+			end
 		end
-		if event.type == "continue_conversation" and not self.active then
-			local context = event.params.context
-			self:_send(
-				event.humanFriendlyMessage,
-				Model.object({
-					action = context,
-					form = event.formName,
-					values = event.formState,
-				}),
-				if reply.id and (type(context) ~= "table" or context.edit ~= false) then reply else nil
-			)
-		end
-	end)
+		self:_sendFollowUps()
+	end
 	if self.settings.onDiagnostics then
 		view.errors:Connect(self.settings.onDiagnostics)
 	end
@@ -470,6 +482,7 @@ function Chat.mount(parent: any, settings: Options): Chat
 		views = {},
 		rows = {},
 		editing = true,
+		followUps = {},
 		toolCalls = {},
 		connections = {},
 		closed = false,
@@ -537,6 +550,7 @@ function Chat.mount(parent: any, settings: Options): Chat
 			clearActive(self, turn)
 			controls(self)
 			scroll(self)
+			self:_sendFollowUps()
 		end
 	end)
 	connect(remotes.error.OnClientEvent, function(id, kind, code, message)
@@ -561,6 +575,7 @@ function Chat.destroy(self: Chat, rootDestroying: boolean?)
 		return
 	end
 	self.closed = true
+	table.clear(self.followUps)
 	if self.active then
 		self.remotes.cancel:FireServer(self.active.id)
 		clearActive(self, self.active)

@@ -55,6 +55,7 @@ type Data = {
 	_disposed: boolean,
 	_processing: boolean,
 	_actionsPaused: boolean,
+	_onActionComplete: (({ Actions.Event }) -> ())?,
 	_validated: { [State.Field]: boolean },
 	_submitters: { [string]: { instance: any, callback: () -> () } },
 	_lastErrors: { Model.Diagnostic },
@@ -387,6 +388,11 @@ function View.mount(parent: any, options: Options?): View
 				settings.onAction(event)
 			end
 		end,
+		onActionComplete = function(events)
+			if self._onActionComplete then
+				self._onActionComplete(events)
+			end
+		end,
 	})
 	root.Parent = parent
 	root.Destroying:Connect(function()
@@ -464,6 +470,7 @@ function View.destroy(self: View, rootDestroying: boolean?)
 		return
 	end
 	self._disposed = true
+	self._onActionComplete = nil
 	cancelFrame(self)
 	table.clear(self._chunks)
 	self._runtime:begin()

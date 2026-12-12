@@ -212,6 +212,107 @@ return function(): Support.Counts
 			end,
 		},
 		{
+			name = "automatic chat edits start after the full action plan and preserve its event order",
+			check = function()
+				local program = [[
+root = Stack([label, submit])
+$x = "before"
+label = TextContent($x)
+save = Mutation("save", { value: $x })
+submit = Button("Submit", Action([
+  @ToAssistant("First"), @Set($x, "saving"), @Run(save), @Set($x, save.data.value),
+  @OpenUrl("https://example.com"), @ToAssistant("Second")
+]))
+]]
+				local env: any
+				local events, requests = {}, {}
+				local function record(event: OpenUI.Event)
+					table.insert(
+						events,
+						if event.type == "open_url" then event.type else event.humanFriendlyMessage
+					)
+				end
+				local function save(args: any)
+					assert(args.value == "saving")
+					table.insert(events, "save started")
+					env.task.wait(0.05)
+					table.insert(events, "save finished")
+					return { value = "after" }
+				end
+				local host = Harness.new({
+					mode = "offline",
+					interval = 0.05,
+					tools = {
+						save = {
+							kind = "mutation",
+							run = function(_, args)
+								return save(args)
+							end,
+						},
+					},
+					replay = function(prompt, current)
+						if prompt == "Create a view" then
+							return { program }
+						end
+						assert(current)
+						table.insert(requests, prompt)
+						assert(#events == 5 and events[5] == "Second")
+						return {
+							if prompt == "First"
+								then 'label = TextContent("edited " + $x)'
+								else 'label = TextContent("final " + $x)',
+						}
+					end,
+				})
+				env = host.env
+				local plain = OpenUI.mount(env.Instance.new("Frame"), {
+					env = env,
+					onAction = record,
+					tools = { provider = { save = save } },
+				})
+				plain:setResponse(program)
+				env.task.spawn(function()
+					Mock.click(assert(plain:instanceFor("submit")))
+				end)
+				Support.equal(events, { "First", "save started" }, "Plain mount while Run is waiting")
+				host:tick(0.1)
+				local plainEvents = events
+				local finalState = plain:getState()
+				Support.equal(
+					plainEvents,
+					{ "First", "save started", "save finished", "open_url", "Second" },
+					"Plain mount action order"
+				)
+				assert(finalState.state["$x"] == "after")
+				events = {}
+
+				local chat = host:client(nil, { viewOptions = { onAction = record } })
+				assert(chat:send("Create a view"))
+				host:tick(0.1)
+				local reply = assert(chat.lastReply)
+				local view = reply.view
+				env.task.spawn(function()
+					Mock.click(assert(view:instanceFor("submit")))
+				end)
+				Support.equal(events, { "First", "save started" }, "Chat while Run is waiting")
+				assert(not chat.active and #requests == 0)
+				host:tick(0.1)
+				Support.equal(events, plainEvents, "Edit mode action order")
+				Support.equal(view:getState(), finalState, "Edit mode state when the first request starts")
+				Support.equal(requests, { "First" }, "Only the first follow-up is in flight")
+				host:tick(0.1)
+				assert(view:instanceFor("label").Text == "edited after")
+				host:tick(0.1)
+				Support.equal(requests, { "First", "Second" }, "Automatic follow-up request order")
+				Support.equal(view:getState(), finalState, "Edit mode final state")
+				assert(chat.lastReply == reply and #chat.views == 1 and not chat.active)
+				assert(view:instanceFor("label").Text == "final after")
+				plain:destroy()
+				chat:destroy()
+				host.server:destroy()
+			end,
+		},
+		{
 			name = "default Studio stream paints a visible label before provider completion without a relay",
 			check = function()
 				local http = WebStream.new(function(spec)

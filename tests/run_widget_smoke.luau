@@ -81,6 +81,35 @@ end
 
 return function(): Support.Counts
 	local cases = {}
+	table.insert(cases, {
+		name = "Nullable tags and a following sibling",
+		check = function()
+			local env = Mock.new()
+			local view = OpenUI.mount(env.Instance.new("Frame"), { env = env, library = library })
+			local errors = {}
+			view.errors:Connect(function(diagnostics)
+				for _, diagnostic in diagnostics do
+					table.insert(errors, diagnostic.message)
+				end
+			end)
+			view:setResponse([[
+root = Stack([tags, null, ok])
+tags = TagBlock(["A", null, "B"])
+ok = TextContent("OK")
+]])
+			assert(#errors == 0, table.concat(errors, "\n"))
+			local labels = {}
+			for _, child in view:instanceFor("tags"):GetDescendants() do
+				if child:IsA("TextLabel") and child.Visible then
+					table.insert(labels, child.Text)
+				end
+			end
+			assert(table.concat(labels, ",") == "A,B")
+			local sibling = view:instanceFor("ok")
+			assert(sibling.Visible and sibling.Text == "OK")
+			view:destroy()
+		end,
+	})
 	for _, name in Model.keys(library.components) do
 		table.insert(cases, {
 			name = name,

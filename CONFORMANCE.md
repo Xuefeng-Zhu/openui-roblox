@@ -13,3 +13,4 @@ Unverified means the linked tests cover related behavior but the full scenario w
 | C17 | Text and resolved form controls appear before completion | [Streaming controls and late siblings](tests/run_render_tests.luau) | Unverified |
 | C24 | Chat presents each delta in order, saves the completed reply once and leaves interrupted replies nonfinal | [Chat stream completion and interruption](tests/run_llm_tests.luau#L315) | Pass |
 | C26 | Mixed children render in order and nullable lists preserve siblings | [Native widget smoke tests](tests/run_widget_smoke.luau) | Unverified |
+| H3 | CI checks exit status and both output streams, and runs nullable content assertions | [Workflow probes](tests/ci_shell.py) and [nullable tags](tests/run_widget_smoke.luau) | Pass |

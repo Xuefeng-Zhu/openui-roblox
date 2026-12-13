@@ -281,7 +281,10 @@ function Compiler.compile(raw: Statement, library: Library, final: boolean, refe
 			return { kind = "omit", pos = pos }
 		end
 		local nextDepth = depth + 1
-		if node.kind == "call" then
+		if node.kind == "omit" then
+			report("parse-failed", node, nil, nil, nil)
+			return node
+		elseif node.kind == "call" then
 			local name = node.name
 			if
 				not node.prefixed

@@ -86,11 +86,50 @@ local function parse(
 		return "?"
 	end
 	local expression: (number, number) -> Node
+	-- Synchronize on the next sibling only for an explicitly closed component.
+	-- Never salvage a partial action plan or guess the end of an unfinished call.
+	local function skipMalformedChild(first: number): boolean
+		local token = tokens[first]
+		if limited or token.kind ~= "name" or not token.value:match("^[A-Z]") or token.value == "Action" then
+			return false
+		end
+		if not tokens[first + 1] or tokens[first + 1].kind ~= "(" then
+			return false
+		end
+		local nesting = 0
+		for cursor = first + 1, #tokens do
+			local current = tokens[cursor]
+			if closing[current.kind] then
+				nesting += 1
+			elseif closers[current.kind] then
+				nesting -= 1
+				if nesting == 0 then
+					local following = tokens[cursor + 1]
+					if
+						current.pos.offset <= current.last
+						and following
+						and (following.kind == "," or following.kind == "]")
+					then
+						index = cursor + 1
+						return true
+					end
+					break
+				end
+			end
+		end
+		return false
+	end
 	local function sequence(terminator: string, depth: number): { Node }
 		local items: { Node } = {}
 		while not failed and not accept(terminator) do
 			if not accept(",") then
-				table.insert(items, expression(0, depth + 1))
+				local first = index
+				local item = expression(0, depth + 1)
+				if failed and terminator == "]" and tokens[first] and skipMalformedChild(first) then
+					failed = false
+					item = { kind = "omit", pos = tokens[first].pos }
+				end
+				table.insert(items, item)
 			end
 		end
 		return items
@@ -287,7 +326,7 @@ function Syntax.segment(
 	end
 	local tail = tokens[#tokens]
 	local stringSuffix = if tail then tail.stringSuffix else nil
-	local incomplete = stringSuffix ~= nil or #brackets > 0
+	local incomplete = stringSuffix ~= nil or #brackets > 0 or #branches > 0
 	local last = if tail then tail.last else from.offset
 	local growingState: string? = nil
 	if not final and tail and tail.kind == "state" and last == #source then

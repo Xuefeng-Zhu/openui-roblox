@@ -263,7 +263,7 @@ end
 local function sendTurn(self: Chat, turn: Turn)
 	self.active, self.failed = turn, nil
 	if turn.target then
-		turn.target.view:_pauseActions(true)
+		turn.target.view:_pauseForEdit(true)
 	end
 	controls(self)
 	turn.timer = self.env.task.delay(self.settings.timeout or 100, function()
@@ -282,8 +282,8 @@ end
 
 local function clearActive(self: Chat, turn: Turn)
 	self.active = nil
-	if turn.target then
-		turn.target.view:_pauseActions(false)
+	if turn.target and not self.closed then
+		turn.target.view:_pauseForEdit(false)
 	end
 	if turn.timer then
 		self.env.task.cancel(turn.timer)

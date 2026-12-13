@@ -44,6 +44,7 @@ type State = {
 	_order: { string },
 	_cache: { [Statement]: Compiler.Compiled },
 	_limited: Model.Position?,
+	_pending: Syntax.Segment?,
 	_finished: Program?,
 }
 
@@ -73,7 +74,7 @@ function Parser.begin(self: Parser)
 	table.clear(self._raw)
 	table.clear(self._order)
 	table.clear(self._cache)
-	self._limited, self._finished = nil, nil
+	self._limited, self._finished, self._pending = nil, nil, nil
 end
 
 local function put(map: { [string]: Statement }, order: { string }, statement: Statement)
@@ -243,12 +244,18 @@ local function advance(self: Parser, final: boolean, completeSource: boolean?): 
 			self._limited = nil
 		end
 	end
+	-- Only reuse a provisional parse while extending the very same statement.
+	local previous = self._pending
+	if self._framed and prepared:sub(1, #self._prepared) ~= self._prepared then
+		previous = nil
+	end
 	self._prepared = prepared
 
 	local pending: Syntax.Segment? = nil
 	while self._cursor.offset <= #prepared do
 		local segment = Syntax.segment(prepared, self._cursor, final, self.library.unprefixed, completeSource)
 		if segment.next then
+			previous = nil
 			self._cursor = segment.next
 			self._limited = self._limited or segment.limited
 			if segment.statement then
@@ -259,6 +266,18 @@ local function advance(self: Parser, final: boolean, completeSource: boolean?): 
 			break
 		end
 	end
+	if
+		not final
+		and pending
+		and pending.incomplete
+		and not pending.statement
+		and not pending.limited
+		and previous
+	then
+		pending.statement = previous.statement
+		pending.growingState = previous.growingState
+	end
+	self._pending = pending
 	local raw, order = table.clone(self._raw), table.clone(self._order)
 	if pending and pending.statement then
 		if final or not pending.incomplete or not raw[pending.statement.id] then
@@ -421,7 +440,7 @@ function Parser.merge(self: Parser, current: string, patch: string): string
 		for _, name in order do
 			refs[name] = Dependencies.references(raw[name].expression)
 		end
-		kept = Dependencies.reachable(raw, order, refs, "root", true)
+		kept = Dependencies.reachable(raw, order, refs, "root")
 	end
 	local lines = {}
 	for _, name in order do

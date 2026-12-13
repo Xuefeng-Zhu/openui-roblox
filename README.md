@@ -37,7 +37,7 @@ Create a **LocalScript** under **StarterPlayer → StarterPlayerScripts** and pa
 
 ## Status
 
-Built for the Burn The Chat Renderer track. Lune passes **244/244** headless checks, including **59/59** official language fixtures, **12/12** runtime interactions and the same **12/12** through mock Roblox controls. Four prompt snapshots match lang-core byte for byte. A fifth test covers a custom library.
+Built for the Burn The Chat Renderer track. The headless suite covers 59 language fixtures and 12 interactions exercised both at runtime and through mock Roblox controls. Four prompt snapshots compare output with lang-core byte for byte. A fifth test covers a custom library. See the [CI runs](https://github.com/Xuefeng-Zhu/openui-roblox/actions) for current totals.
 
 - The mock checks native size, visibility and selected layout properties across all 84 bundled widget signatures and all five optional `Input` types. Password inputs draw bullets over the hidden native editing text. Tables paginate 100 rows at a time and report when they exceed the 16-column display limit.
 - Streamed action buttons become available when generation finishes. Regression tests cover exact page-event state across chunk boundaries, ticket-form reset, invalid chat edits and the recorded supply-shop reservation.
@@ -65,23 +65,36 @@ local view = OpenUI.mount(screenGui, {
     end,
 })
 
-view:push('root = Stack([heading, reply])\n')
-view:push('heading = CardHeader("Station operations", "Shift report")\n')
-view:push('reply = Button("Review report", Action([@ToAssistant("Review the report")]))')
-view:finish()
-
-view:edit('heading = CardHeader("Station operations", "Shift complete")')
 view.stateChanged:Connect(function(snapshot)
     print(snapshot.state, snapshot.forms)
 end)
 view.errors:Connect(function(diagnostics)
     for _, diagnostic in diagnostics do warn(diagnostic.message) end
 end)
+
+local heartbeat = game:GetService("RunService").Heartbeat
+view:push('root = Stack([heading, reply])\n')
+heartbeat:Wait()
+view:push('heading = TextContent("Station operations")\n')
+heartbeat:Wait()
+local heading = assert(view:instanceFor("heading"))
+assert(heading.Text == "Station operations" and heading.Visible)
+view:push('reply = Button("Review report", Action([@ToAssistant("Review the report")]))')
+heartbeat:Wait()
+view:finish()
+
+view:edit('heading = TextContent("Shift complete")')
 ```
 
-Use `view:setResponse(source)` for complete responses. `push` batches chunks until the next Heartbeat, and `finish` flushes any queued text. Pending nodes are omitted by default. Set `placeholders = true` to display a placeholder while a response is incomplete. `edit` merges a patch into the current response and keeps compatible Instances mounted.
+Use `view:setResponse(source)` for complete responses. `push` batches chunks until the next Heartbeat, and `finish` flushes any queued text. An incomplete action or object key can keep the previous rendering of that statement until more text arrives.
 
-Save progress with `view:getState()` and restore it with `view:setState(snapshot)`. `view:instanceFor("reply")` gives the control for a statement ID. `view:reset()` clears the response and state, and `view:destroy()` removes the view. The `view.action` signal carries the same event as `onAction`. Roblox hosts receive `open_url` as an event.
+Unbound text inputs stay read-only until completion. A resolved binding accepts edits even if its default arrives later. Set `placeholders = true` to display a placeholder while a response is incomplete.
+
+`edit` merges a patch into the current response and keeps compatible Instances mounted. Independent queries and mutations remain until explicitly deleted with `name = null`. Chat pauses polling while an edit is pending.
+
+Save progress with `view:getState()` and restore it with `view:setState(snapshot)`. `view:instanceFor("reply")` gives the control for a statement ID. `view:reset()` clears the response and state, and `view:destroy()` removes the view.
+
+Form submissions include only mounted fields. Removed fields keep their drafts for reinsertion. Form mutations validate all fields regardless of button style. The `view.action` signal carries the same event as `onAction`. Roblox hosts receive `open_url` as an event.
 
 Supply query and mutation handlers as `tools = { provider = { toolName = handler } }`. A handler receives the evaluated arguments and may yield or raise an error. The view shows query progress and Retry, retaining the last successful result during a refresh or after a failed refresh.
 
@@ -90,7 +103,7 @@ Supply query and mutation handlers as `tools = { provider = { toolName = handler
 - Drag a slider with a mouse or touch. A selected slider steps with Left/Right or the gamepad shoulder buttons. Home and End move to its limits. Space or gamepad A changes which thumb a range slider adjusts.
 - Open the DatePicker calendar to pick a single date or the two ends of a range. The text field also accepts an ISO date or a range written as `YYYY-MM-DD / YYYY-MM-DD`.
 - In an open modal, Tab and Shift+Tab cycle through its controls. A gamepad stays within the dialog. Use Close, the backdrop, Escape or gamepad B to dismiss it.
-- Charts label their axes. Large line, area and scatter series retain end samples and bucket extrema. Bar charts show bucket averages when a series needs more than 64 category slots.
+- Charts label their axes. Stacked bars accumulate positive and negative values separately from zero. Large line, area and scatter series retain end samples and bucket extrema. Bar charts show bucket averages when a series needs more than 64 category slots.
 
 ## Themes and custom components
 

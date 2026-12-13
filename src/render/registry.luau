@@ -5,7 +5,7 @@ local Model = require("../lang/model")
 local Schema = require("../lang/schema")
 local Tree = require("./tree")
 
-export type Factory = (Tree.Context) -> any
+export type Factory = (Tree.Context) -> GuiObject
 type Entry = { schema: Model.Object, factory: Factory }
 local Registry = {}
 local entries: { [string]: Entry } = {}

@@ -27,6 +27,48 @@ end
 return function(): Support.Counts
 	return Support.run("Native controls and focus", {
 		{
+			name = "The mock rejects unknown layout enum members",
+			check = function()
+				local env = Mock.new()
+				assert(env.Enum.SortOrder.LayoutOrder.Name == "LayoutOrder")
+				assert(not pcall(function()
+					return env.Enum.SortOrder.InvalidLayout
+				end))
+			end,
+		},
+		{
+			name = "Stacked bars share slots and use separate positive and negative totals",
+			check = function()
+				local view = mount([[
+root = Stack([bars, grouped, horizontal])
+data = [Series("A", [4]), Series("B", [8]), Series("C", [-3]), Series("D", [-1])]
+bars = BarChart(["Mon"], data, "stacked")
+grouped = BarChart(["Mon"], data, "grouped")
+horizontal = HorizontalBarChart(["Mon"], data, "stacked")
+]])
+				local function bar(id, index)
+					return assert(view:instanceFor(id):FindFirstChild("Bar_" .. index .. "_1", true))
+				end
+				local function close(a, b)
+					assert(math.abs(a - b) < 0.00001)
+				end
+				local bars = view:instanceFor("bars")
+				assert(bars:FindFirstChild("YTick_4", true).Text == "12")
+				assert(bars:FindFirstChild("YTick_0", true).Text == "-4")
+				local a, b, c, d = bar("bars", 1), bar("bars", 2), bar("bars", 3), bar("bars", 4)
+				assert(a.Position.X.Scale == b.Position.X.Scale and c.Position.X.Scale == a.Position.X.Scale)
+				close(b.Position.Y.Scale + b.Size.Y.Scale, a.Position.Y.Scale)
+				close(a.Position.Y.Scale + a.Size.Y.Scale, c.Position.Y.Scale)
+				close(c.Position.Y.Scale + c.Size.Y.Scale, d.Position.Y.Scale)
+				close(b.Size.Y.Scale, 2 * a.Size.Y.Scale)
+				assert(bar("grouped", 1).Position.X.Scale < bar("grouped", 2).Position.X.Scale)
+				local left, right = bar("horizontal", 1), bar("horizontal", 2)
+				close(left.Position.Y.Scale, right.Position.Y.Scale)
+				close(left.Position.X.Scale + left.Size.X.Scale, right.Position.X.Scale)
+				view:destroy()
+			end,
+		},
+		{
 			name = "Table paginates the 101st row and reports omitted columns",
 			check = function()
 				local rows, columns = {}, { 'Col("First", rows)' }

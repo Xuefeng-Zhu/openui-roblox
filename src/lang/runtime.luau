@@ -217,6 +217,13 @@ function Runtime.restore(self: Runtime, values: Object, forms: { [string]: Objec
 	stateChanged(self)
 end
 
+function Runtime.clear(self: Runtime)
+	-- Reset to an idle stream. Finalizing empty input would report a missing root.
+	self:begin()
+	self.tools:mount(self.program)
+	self:restore(Model.object(), {})
+end
+
 function Runtime.snapshot(self: Runtime): { state: Object, forms: { [string]: Object } }
 	return self.store:snapshot()
 end
@@ -229,6 +236,20 @@ end
 
 function Runtime.toolStatus(self: Runtime, name: string): Object?
 	return self.tools:status(name)
+end
+
+local function runsMutation(self: Runtime, action: Value): boolean
+	if Model.isAction(action) then
+		for _, step in action.steps do
+			if step.name == "Run" then
+				local target = self.program.byName[step.args[1]]
+				if target and target.kind == "mutation" then
+					return true
+				end
+			end
+		end
+	end
+	return false
 end
 
 function Runtime.press(
@@ -247,7 +268,7 @@ function Runtime.press(
 	if not active() then
 		return false, nil
 	end
-	if submit then
+	if submit or (scope ~= nil and runsMutation(self, action)) then
 		local failures = self:validate(scope)
 		if next(failures) then
 			return false, failures

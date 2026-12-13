@@ -140,7 +140,7 @@ function Tools.mount(self: Tools, program: Program)
 			self.mutations[name] = { source = statement.source, generation = 0, value = idle("idle") }
 		end
 	end
-	self.active = true
+	self.active = program.final
 end
 
 function Tools.values(self: Tools): Object

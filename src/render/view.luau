@@ -128,6 +128,10 @@ local function render(self: View, diagnostics: { Model.Diagnostic }?)
 	local driver: Tree.Driver = {
 		env = self.env,
 		actionsEnabled = self._runtime.finished and canDispatch(self),
+		canEditInput = function(value)
+			return self._runtime.finished
+				or (Model.isBinding(value) and self._runtime.program.defaults[value.name] ~= nil)
+		end,
 		report = function(diagnostic)
 			if not diagnostics then
 				return
@@ -186,15 +190,13 @@ local function render(self: View, diagnostics: { Model.Diagnostic }?)
 			if not self._runtime.finished or not canDispatch(self) then
 				return false
 			end
-			if submit then
+			local completed, failures = self._runtime:press(action, label, scope, submit)
+			if failures then
 				for field in self._runtime.store.fields do
 					if field.scope == scope then
 						self._validated[field] = true
 					end
 				end
-			end
-			local completed = self._runtime:press(action, label, scope, submit)
-			if submit then
 				self:_schedule()
 			end
 			return completed
@@ -276,6 +278,13 @@ local function render(self: View, diagnostics: { Model.Diagnostic }?)
 	end
 end
 
+local function publishErrors(self: View, diagnostics: { Model.Diagnostic })
+	if not self._disposed and not Model.equal(self._lastErrors, diagnostics) then
+		self._lastErrors = diagnostics
+		self.errors:Fire(diagnostics)
+	end
+end
+
 function View._render(self: View)
 	local diagnostics = if self._runtime.finished then table.clone(self._runtime.frame.errors) else nil
 	local ok, issue = pcall(render, self, diagnostics)
@@ -284,10 +293,7 @@ function View._render(self: View)
 	elseif not ok then
 		table.insert(diagnostics, { source = "runtime", code = "render-error", message = tostring(issue) })
 	end
-	if not self._disposed and not Model.equal(self._lastErrors, diagnostics) then
-		self._lastErrors = diagnostics
-		self.errors:Fire(diagnostics)
-	end
+	publishErrors(self, diagnostics)
 end
 
 function View._flush(self: View)
@@ -411,16 +417,30 @@ function View.mount(parent: any, options: Options?): View
 	return self
 end
 
-function View._pauseActions(self: View, paused: boolean)
+function View._pauseForEdit(self: View, paused: boolean)
 	self._actionsPaused = paused
+	local tools = self._runtime.tools
+	if paused then
+		tools:pause()
+	elseif self._runtime.finished and not tools.active then
+		-- A successful edit already mounted and refreshed its new program.
+		tools:mount(self._runtime.program)
+		tools:refresh()
+	end
 	self:_schedule()
 end
 
 function View.push(self: View, chunk: string)
 	assert(not self._disposed, "OpenUIView was destroyed")
 	if chunk ~= "" then
+		local first = #self._chunks == 0 and self._runtime.finished
 		table.insert(self._chunks, chunk)
 		self:_schedule()
+		if first then
+			-- A poll can fire before Heartbeat, or finish() can flush immediately.
+			self._runtime.tools:pause()
+			publishErrors(self, {})
+		end
 	end
 end
 
@@ -471,8 +491,14 @@ function View.instanceFor(self: View, id: string): any
 end
 
 function View.reset(self: View)
-	self:setResponse("")
-	self:setState({ state = Model.object(), forms = {} })
+	assert(not self._disposed, "OpenUIView was destroyed")
+	cancelFrame(self)
+	table.clear(self._chunks)
+	table.clear(self._validated)
+	perform(self, function()
+		self._runtime:clear()
+	end)
+	self:_render()
 end
 
 function View.destroy(self: View, rootDestroying: boolean?)

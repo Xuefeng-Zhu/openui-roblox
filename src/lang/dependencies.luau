@@ -72,15 +72,14 @@ function Dependencies.reachable(
 	statements: Map,
 	order: { string },
 	refs: ReferenceMap,
-	entry: string?,
-	editing: boolean?
+	entry: string?
 ): (Set, Set)
 	local reached, active, unresolved = {}, {}, {}
 	local pending: { Visit } = {}
 	for index = #order, 1, -1 do
 		local name = order[index]
 		local kind = statements[name].kind
-		if name ~= entry and (kind == "state" or (not editing and kind ~= "value")) then
+		if name ~= entry and kind ~= "value" then
 			table.insert(pending, { name = name })
 		end
 	end
@@ -101,11 +100,7 @@ function Dependencies.reachable(
 			for index = #children, 1, -1 do
 				local target = children[index]
 				local statement = statements[target]
-				if editing then
-					if statement then
-						table.insert(pending, { name = target })
-					end
-				elseif not target:match("^%$") and (not statement or statement.kind == "value") then
+				if not target:match("^%$") and (not statement or statement.kind == "value") then
 					table.insert(pending, { name = target })
 				end
 			end

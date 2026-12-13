@@ -62,6 +62,69 @@ local studio = {
 return function(): Support.Counts
 	return Support.run("LLM and chat", {
 		{
+			name = "Chat pauses target polls during edits and resumes once after completion, failure or stop",
+			check = function()
+				for _, outcome in { "commit", "failure", "stop" } do
+					local calls = 0
+					local http = WebStream.new(function() end)
+					local host = Harness.new({
+						baseURL = "https://provider.invalid/v1",
+						model = "mock",
+						httpService = http,
+						webStreamType = WebStream.RawStream,
+						runService = studio,
+						getApiKey = function()
+							return "provider-test"
+						end,
+					})
+					local chat = host:client(nil, {
+						viewOptions = {
+							tools = {
+								provider = {
+									read = function()
+										calls += 1
+										return { text = "read" .. calls }
+									end,
+								},
+							},
+						},
+					})
+					assert(chat:send("Show a counter"))
+					local first = assert(http.clients[1])
+					first:open()
+					first:receive(
+						body(
+							'root = Stack([label])\nlabel = TextContent(q.text)\nq = Query("read", {}, {text:"waiting"}, 1)'
+						)
+					)
+					host:tick()
+					local label = assert(chat.lastReply.view:instanceFor("label"))
+					assert(calls == 1 and label.Text == "read1")
+					assert(chat:send("Change the heading", { edit = true }))
+					local patch = assert(http.clients[2])
+					patch:open()
+					patch:receive(event('label = TextContent("New '))
+					host:tick(1.2)
+					assert(chat.active and calls == 1 and label.Text == "read1")
+					if outcome == "commit" then
+						patch:receive(body('" + q.text)'))
+					elseif outcome == "failure" then
+						patch:finish()
+					else
+						assert(chat:stop())
+					end
+					host:tick()
+					assert(not chat.active and calls == 1)
+					host:tick(1.1)
+					assert(
+						calls == 2 and label.Text == (if outcome == "commit" then "New read2" else "read2")
+					)
+					chat:destroy()
+					host.server:destroy()
+				end
+			end,
+		},
+		{
 			name = "SSE byte partitions, multiline data, BOM, CRLF, JSON and DONE",
 			check = function()
 				local decoder = SSE.new()

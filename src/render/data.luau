@@ -113,12 +113,33 @@ local function binBars(points: { Point }, count: number): { Point }
 	return samples
 end
 
+-- Each binned bar stores its end and baseline in data coordinates.
+local function stackBars(series: { { Point } }, count: number): (number, number)
+	local positive, negative = {}, {}
+	local low, high = 0, 0
+	for index, original in series do
+		local points = binBars(original, count)
+		series[index] = points
+		for _, point in points do
+			local category, value = point[1], point[2]
+			local totals = if value < 0 then negative else positive
+			local start = totals[category] or 0
+			local finish = start + value
+			totals[category] = finish
+			point[2], point[3] = finish, start
+			low, high = math.min(low, finish), math.max(high, finish)
+		end
+	end
+	return low, high
+end
+
 local function cartesian(ctx: Context): any
 	local props, theme, env = ctx.props, ctx.theme, ctx.env
 	local root = panel(ctx)
 	local kind = ctx.type
 	local horizontal = kind == "HorizontalBarChart"
 	local bar = kind == "BarChart" or horizontal
+	local stacked = bar and props.variant == "stacked"
 	local scatter = kind == "ScatterChart"
 	local radar = kind == "RadarChart"
 	local height = math.clamp(tonumber(props.height) or 166, 75, 400)
@@ -169,6 +190,9 @@ local function cartesian(ctx: Context): any
 		end
 		table.insert(series, points)
 		table.insert(names, p.name or p.category or "Series")
+	end
+	if stacked then
+		low, high = stackBars(series, count)
 	end
 	if minX > maxX then
 		minX, maxX = 0, 1
@@ -281,7 +305,10 @@ local function cartesian(ctx: Context): any
 	end
 	for index, original in series do
 		local tint = color(ctx, index)
-		local points = if bar then binBars(original, count) else sampleExtremes(original)
+		local points = if stacked
+			then original
+			elseif bar then binBars(original, count)
+			else sampleExtremes(original)
 		local px, py, firstX, firstY
 		for pointIndex, point in points do
 			local key = index .. "_" .. pointIndex
@@ -297,16 +324,17 @@ local function cartesian(ctx: Context): any
 			end
 			if bar then
 				local slot = (if horizontal then plotHeight else plotWidth) / math.min(count, sampleLimit)
-				local width = slot * 0.8 / math.max(1, #series)
+				local baseline = if stacked then scale(point[3]) else base
+				local width = slot * 0.8 / (if stacked then 1 else math.max(1, #series))
 				local cross = (if horizontal then yStart else xStart)
 					+ (point[1] - 0.9) * slot
-					+ (index - 1) * width
-				local length = math.max(0.002, math.abs(y - base))
+					+ (if stacked then 0 else (index - 1) * width)
+				local length = math.max(if stacked then 0 else 0.002, math.abs(y - baseline))
 				if horizontal then
-					local from = xStart + (yEnd - math.max(y, base)) / plotHeight * plotWidth
+					local from = xStart + (yEnd - math.max(y, baseline)) / plotHeight * plotWidth
 					rect("Bar_" .. key, from, cross, length / plotHeight * plotWidth, width * 0.88, tint)
 				else
-					rect("Bar_" .. key, cross, math.min(y, base), width * 0.88, length, tint)
+					rect("Bar_" .. key, cross, math.min(y, baseline), width * 0.88, length, tint)
 				end
 			else
 				if kind == "AreaChart" then

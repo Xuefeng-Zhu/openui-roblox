@@ -199,7 +199,8 @@ local Enum = setmetatable({}, {
 	__index = function(self, name: string)
 		local category = setmetatable({}, {
 			__index = function(items, item: string)
-				local value = { Name = item, EnumType = name }
+				-- Cache real members so keys such as pressed KeyCodes have stable identity.
+				local value = assert(roblox.Enum[name][item], "Unknown enum " .. name .. "." .. item)
 				rawset(items, item, value)
 				return value
 			end,

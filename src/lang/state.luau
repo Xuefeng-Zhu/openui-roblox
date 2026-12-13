@@ -133,11 +133,13 @@ end
 
 function State.formState(self: State, scope: string?): Object
 	local name = scope or ""
-	local fields = Model.object(table.clone(self.formValues[name] or {}))
+	-- Keep drafts for reinsertion, but submit only mounted fields.
+	local drafts = self.formValues[name] or {}
+	local fields = Model.object()
 	for field in self.fields do
 		if
 			(field.scope or "") == name
-			and (fields[field.name] or field.binding or not Model.isNull(field.initial))
+			and (drafts[field.name] or field.binding or not Model.isNull(field.initial))
 		then
 			fields[field.name] =
 				Model.object({ value = self:readField(field), componentType = field.componentType })

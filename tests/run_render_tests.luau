@@ -7,6 +7,174 @@ local Support = require("./support")
 return function(): Support.Counts
 	return Support.run("Native renderer", {
 		{
+			name = "Form mutations validate before any step regardless of variant",
+			check = function()
+				for _, variant in { "primary", "secondary", "tertiary" } do
+					local env, writes, events = Mock.new(), {}, {}
+					local view = OpenUI.mount(env.Instance.new("Frame"), {
+						env = env,
+						tools = {
+							provider = {
+								create = function(args)
+									table.insert(writes, args.title)
+									return true
+								end,
+							},
+						},
+						onAction = function(event)
+							table.insert(events, event)
+						end,
+					})
+					view:setResponse(string.format(
+						[[
+root = Stack([form])
+form = Form("ticket", Buttons([save, cancel, reset]), [FormControl("Title", title)])
+title = Input("title", "", "text", {required:true}, $title)
+$title = ""
+m = Mutation("create", {title:$title})
+save = Button("Create", Action([@ToAssistant("Creating"), @Run(m)]), "%s")
+cancel = Button("Cancel", @ToAssistant("Cancelled"), "secondary")
+reset = Button("Reset", @Reset($title))
+]],
+						variant
+					))
+					Mock.click(view:instanceFor("save"))
+					env.tick()
+					assert(
+						#writes == 0 and #events == 0 and view.root:FindFirstChild("ValidationError", true)
+					)
+					Mock.click(view:instanceFor("cancel"))
+					assert(#events == 1 and events[1].humanFriendlyMessage == "Cancelled")
+					Mock.click(view:instanceFor("reset"))
+					env.tick()
+					assert(not view.root:FindFirstChild("ValidationError", true))
+					Mock.typeText(view:instanceFor("title"), "Fix")
+					Mock.click(view:instanceFor("save"))
+					assert(#writes == 1 and writes[1] == "Fix")
+					view:destroy()
+				end
+			end,
+		},
+		{
+			name = "Removed fields retain drafts without leaking into submissions",
+			check = function()
+				local env, events = Mock.new(), {}
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env })
+				view.action:Connect(function(event)
+					table.insert(events, event)
+				end)
+				local fields =
+					'form = Form("signup", Buttons([join]), [FormControl("Name", person)])\nperson = Input("name")'
+				view:setResponse('root = Stack([form])\njoin = Button("Join")\n' .. fields)
+				Mock.typeText(view:instanceFor("person"), "Ada")
+				view:edit('form = Form("signup", Buttons([join]), [FormControl("New", Input("new"))])')
+				Mock.click(view:instanceFor("join"))
+				assert(
+					events[1].formState.signup.name == nil
+						and view:getState().forms.signup.name.value == "Ada"
+				)
+				view:edit(fields)
+				assert(view:instanceFor("person").Text == "Ada")
+				view:destroy()
+			end,
+		},
+		{
+			name = "A provisional input waits for a stable binding and keeps edits over late defaults",
+			check = function()
+				local env, events = Mock.new(), {}
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env })
+				view.action:Connect(function(event)
+					table.insert(events, event)
+				end)
+				view:push('root = Stack([field, go])\ngo = Button("Go")\nfield = Input("name", "Your name"')
+				env.tick()
+				local box = assert(view:instanceFor("field"))
+				assert(box.TextEditable == false)
+				view:push(', "text", null, $na')
+				env.tick()
+				assert(box.TextEditable == false)
+				view:push("me)\n")
+				env.tick()
+				assert(box.TextEditable)
+				Mock.typeText(box, "Ada")
+				view:push('$name = "Jane"')
+				view:finish()
+				assert(view:instanceFor("field") == box and box.Text == "Ada")
+				Mock.click(view:instanceFor("go"))
+				assert(events[1].formState["$name"] == "Ada")
+				view:destroy()
+			end,
+		},
+		{
+			name = "Split actions and object keys preserve the pending root only in the current stream",
+			check = function()
+				local env = Mock.new()
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env })
+				view:push('root = Stack([TextContent("A"), Button("Go", ')
+				env.tick()
+				local first = assert(view:instanceFor("root"))
+				for _, chunk in { "@To", 'Assistant("go", {ke', "y:1}))])" } do
+					view:push(chunk)
+					env.tick()
+					assert(view:instanceFor("root") == first and first.Parent)
+				end
+				view:finish()
+				assert(view:instanceFor("root") == first and #view._runtime.frame.errors == 0)
+				view:push('root = Stack([Button("B", @To')
+				env.tick()
+				assert(view:instanceFor("root") == nil)
+				view:finish()
+				assert(view:instanceFor("root") == nil)
+				view:destroy()
+			end,
+		},
+		{
+			name = "Errors clear once even when the next stream finishes before a tick",
+			check = function()
+				local env, emitted = Mock.new(), {}
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env })
+				view.errors:Connect(function(errors)
+					table.insert(emitted, #errors)
+				end)
+				view:setResponse("root = Stack([Mystery()])")
+				view:push("root = Stack(")
+				view:push("[Mystery()])")
+				view:finish()
+				Support.equal(emitted, { 1, 0, 1 }, "Stream diagnostics")
+				view:reset()
+				view:reset()
+				Support.equal(emitted, { 1, 0, 1, 0 }, "Reset clears errors once")
+				assert(view:instanceFor("root") == nil and #view._runtime.frame.errors == 0)
+				view:destroy()
+			end,
+		},
+		{
+			name = "A queued response pauses the previous poll before the next frame",
+			check = function()
+				local env, calls = Mock.new(), 0
+				local view = OpenUI.mount(env.Instance.new("Frame"), {
+					env = env,
+					tools = {
+						provider = {
+							read = function()
+								calls += 1
+								return "online"
+							end,
+						},
+					},
+				})
+				local source = 'root = TextContent(q)\nq = Query("read", {}, "waiting", 1)'
+				view:setResponse(source)
+				view:push('root = TextContent("next")')
+				env.tick(1.2)
+				assert(calls == 1)
+				view:reset()
+				view:setResponse(source)
+				assert(calls == 2)
+				view:destroy()
+			end,
+		},
+		{
 			name = "streaming actions and Enter wait for completion",
 			check = function()
 				local env, calls = Mock.new(), {}

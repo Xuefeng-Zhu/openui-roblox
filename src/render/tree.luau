@@ -21,6 +21,7 @@ export type Context = {
 	scope: string?,
 	submit: boolean,
 	actionsEnabled: boolean,
+	canEditInput: (any) -> boolean,
 	part: (string, string, Props?, InstanceLike?) -> InstanceLike,
 	mount: (string, any, InstanceLike?, Placement?) -> (),
 	bind: (string, FieldOptions) -> (any, (any) -> (), string?),
@@ -50,6 +51,7 @@ type Entry = {
 export type Driver = {
 	env: Environment.Environment,
 	actionsEnabled: boolean,
+	canEditInput: (any) -> boolean,
 	theme: any,
 	draw: (string) -> Draw,
 	isCustom: ((string) -> boolean)?,
@@ -200,6 +202,7 @@ local function update(
 	ctx = {
 		id = element.id,
 		actionsEnabled = driver.actionsEnabled,
+		canEditInput = driver.canEditInput,
 		type = element.type,
 		props = element.props,
 		env = driver.env,

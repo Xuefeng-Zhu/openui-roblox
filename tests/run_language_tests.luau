@@ -19,6 +19,54 @@ end
 return function(): Support.Counts
 	return Support.run("Language unit tests", {
 		{
+			name = "An independent query survives a heading edit without refetching",
+			check = function()
+				local calls = 0
+				local runtime = OpenUI.Runtime.new({
+					tools = {
+						provider = {
+							read = function(args)
+								calls += 1
+								assert(args.n == 8)
+								return args.n
+							end,
+						},
+					},
+				})
+				runtime:mount(
+					'root = TextContent("old")\nn = 8\nq = Query("read", {n:n}, {})\nm = Mutation("write", {id:id})\nid = 1'
+				)
+				local result = runtime:merge('root = TextContent("new")')
+				assert(root(result).props.text == "new" and #result.statements == 5)
+				assert(calls == 1 and runtime:toolStatus("q") and runtime:toolStatus("m"))
+				result = runtime:merge("q = null\nm = null")
+				assert(#result.statements == 1 and not runtime:toolStatus("q") and calls == 1)
+			end,
+		},
+		{
+			name = "A multiline conditional keeps its pending component until its branches arrive",
+			check = function()
+				local stream = parser()
+				stream:push('root = Text("before")')
+				local pending = stream:push('\n ? Text("yes") :\n')
+				assert(pending.incomplete and root(pending).props.text == "before")
+				stream:push('false ? Text("no") :\nText("last")')
+				assert(root(stream:finish()).props.text == "yes")
+				stream:push('root = false ? Text("yes") :\n')
+				assert(stream:finish().root == nil)
+			end,
+		},
+		{
+			name = "Malformed component expressions drop one sibling and report its position",
+			check = function()
+				local result = parser():parse('root = Stack([Text("a"),Text("b" + ),Text("c")])')
+				local children = root(result).props.children
+				assert(#children == 2 and children[1].props.text == "a" and children[2].props.text == "c")
+				assert(#result.errors == 1 and result.errors[1].code == "parse-failed")
+				assert(result.errors[1].position and result.errors[1].statementId == "root")
+			end,
+		},
+		{
 			name = "Partial strings and escapes",
 			check = function()
 				local stream = parser()
@@ -342,7 +390,7 @@ still outside")]]
 			end,
 		},
 		{
-			name = "Edits retain the arguments of reachable tools",
+			name = "Edits retain independent tools and their arguments",
 			check = function()
 				local stream = parser()
 				local current = [[root = Stack([panel, title, save])
@@ -361,11 +409,18 @@ $draft = "saved"]]
 				for index, statement in result.statements do
 					names[index] = statement.id
 				end
-				Support.equal(
-					names,
-					{ "root", "title", "details", "inventory", "save", "saving", "args", "$draft" },
-					"Remaining statements"
-				)
+				Support.equal(names, {
+					"root",
+					"obsolete",
+					"discardedArgs",
+					"title",
+					"details",
+					"inventory",
+					"save",
+					"saving",
+					"args",
+					"$draft",
+				}, "Remaining statements")
 				assert(#result.errors == 0)
 			end,
 		},

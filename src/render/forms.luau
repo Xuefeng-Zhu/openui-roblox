@@ -53,6 +53,7 @@ function Forms.textBox(
 		TextSize = theme.textSize,
 		FontFace = env.Font.fromEnum(theme.font),
 		ClearTextOnFocus = false,
+		TextEditable = options.readOnly ~= true,
 		ShowNativeInput = not password,
 		MultiLine = multiline,
 		TextWrapped = multiline,
@@ -89,7 +90,7 @@ function Forms.textBox(
 	end
 	local function readText()
 		local text = box.Text
-		if text ~= ctx.localState[textKey] then
+		if box.TextEditable and text ~= ctx.localState[textKey] then
 			ctx.localState[textKey] = text
 			drawMask(text)
 			write(text)
@@ -142,6 +143,8 @@ local function input(ctx: Context): any
 			write(text)
 		end
 	end, {
+		-- A later positional argument may still supply a state binding.
+		readOnly = not ctx.canEditInput(props.value),
 		height = if multiline then math.clamp(tonumber(props.rows) or 3, 2, 16) * 22 + 10 else 38,
 		placeholder = props.placeholder
 			or (if dateRange then "YYYY-MM-DD / YYYY-MM-DD" elseif date then "YYYY-MM-DD" else ""),

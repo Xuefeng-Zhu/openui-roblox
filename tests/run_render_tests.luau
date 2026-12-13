@@ -7,6 +7,174 @@ local Support = require("./support")
 return function(): Support.Counts
 	return Support.run("Native renderer", {
 		{
+			name = "A growing binding cannot write an existing variable with the same prefix",
+			check = function()
+				local env = Mock.new()
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env })
+				view:push([[$a="A"
+root=Stack([field,t])
+t=TextContent("a="+$a)
+field=Input("f",null,null,null,$a]])
+				env.tick()
+				local box = assert(view:instanceFor("field"))
+				assert(not box.TextEditable)
+				Mock.typeText(box, "user")
+				env.tick()
+				assert(view:getState().state["$a"] == "A" and not view:getState().forms[""])
+				view:push("bc")
+				env.tick()
+				assert(not box.TextEditable)
+				view:push(" ")
+				env.tick()
+				assert(box.TextEditable)
+				Mock.typeText(box, "user")
+				view:push(')\n$abc="B"')
+				view:finish()
+				assert(view:instanceFor("t").Text == "a=A" and box.Text == "user")
+				assert(view:getState().state["$abc"] == "user")
+				view:destroy()
+			end,
+		},
+		{
+			name = "A complete unbound input can accept a draft before the stream ends",
+			check = function()
+				local env = Mock.new()
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env })
+				view:push('root=Stack([field])\nfield=Input("na')
+				env.tick()
+				local box = assert(view:instanceFor("field"))
+				assert(not box.TextEditable)
+				view:push('me")')
+				env.tick()
+				assert(box.TextEditable)
+				Mock.typeText(box, "Bob")
+				view:push("\n")
+				view:finish()
+				local fields = view:getState().forms[""]
+				assert(box.Text == "Bob" and fields.name.value == "Bob" and not fields.na)
+				view:destroy()
+			end,
+		},
+		{
+			name = "Select waits for its binding and keeps a choice made before completion",
+			check = function()
+				local env = Mock.new()
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env })
+				view:push([=[$days="7"
+root=Stack([heading,days])
+heading=TextContent("days="+$days)
+days=Select("days",[SelectItem("7","7 days"),SelectItem("30","30 days")]]=])
+				env.tick()
+				local trigger = assert(view:instanceFor("days"))
+				assert(not trigger.Interactable)
+				view:push(",null,null,$days)")
+				env.tick()
+				Mock.click(trigger)
+				env.tick()
+				for _, child in view.root:GetDescendants() do
+					if child:GetAttribute("OpenUIOption") == "30" then
+						Mock.click(child)
+						break
+					end
+				end
+				view:finish()
+				assert(
+					trigger.Text:find("30 days", 1, true) and view:instanceFor("heading").Text == "days=30"
+				)
+				assert(view:getState().state["$days"] == "30")
+				view:destroy()
+			end,
+		},
+		{
+			name = "Submit validates every style and reads the last keystroke on click and Enter",
+			check = function()
+				for _, variant in { "primary", "secondary", "tertiary" } do
+					local env, events, reads = Mock.new(), {}, 0
+					local view = OpenUI.mount(env.Instance.new("Frame"), {
+						env = env,
+						tools = {
+							provider = {
+								read = function()
+									reads += 1
+									return true
+								end,
+							},
+						},
+						onAction = function(event)
+							table.insert(events, event)
+						end,
+					})
+					view:setResponse(string.format(
+						[[
+root=Stack([Form("f",Buttons([refresh,send]),[FormControl("Name",field)])])
+$x=""
+field=Input("n",null,null,{required:true},$x)
+send=Button("Submit",@ToAssistant("send "+$x,{n:$x}),"%s")
+refresh=Button("Refresh",@Run(q))
+q=Query("read",{})
+]],
+						variant
+					))
+					Mock.click(view:instanceFor("send"))
+					env.tick()
+					assert(#events == 0 and view.root:FindFirstChild("ValidationError", true))
+					Mock.click(view:instanceFor("refresh"))
+					Mock.click(view:instanceFor("refresh"))
+					assert(reads == 3)
+					for index, value in { "new", "latest" } do
+						Mock.typeText(view:instanceFor("field"), value, index == 2)
+						if index == 1 then
+							Mock.click(view:instanceFor("send"))
+						end
+						local event = assert(events[index])
+						assert(#events == index and event.humanFriendlyMessage == "send " .. value)
+						assert(event.params.context.n == value and event.formState.f.n.value == value)
+					end
+					view:destroy()
+				end
+			end,
+		},
+		{
+			name = "Fresh responses reset tools while a cosmetic edit keeps completed reads",
+			check = function()
+				local env, reads, writes = Mock.new(), 0, 0
+				local view = OpenUI.mount(env.Instance.new("Frame"), {
+					env = env,
+					tools = {
+						provider = {
+							read = function()
+								reads += 1
+								return "read-" .. reads
+							end,
+							write = function()
+								writes += 1
+								return true
+							end,
+						},
+					},
+				})
+				local source = [[root=Stack([title,status,save])
+title=TextContent(q)
+status=TextContent(m.status)
+save=Button("Save",@Run(m))
+q=Query("read",{},"default")
+m=Mutation("write",{})]]
+				view:setResponse(source)
+				Mock.click(view:instanceFor("save"))
+				env.tick()
+				view:edit('root=Stack([title,status,save,TextContent("extra")])')
+				assert(view:instanceFor("status").Text == "success" and reads == 1)
+				view:push(source)
+				env.tick()
+				assert(view:instanceFor("title").Text == "default" and reads == 1)
+				assert(view:instanceFor("status").Text == "idle")
+				view:finish()
+				assert(view:instanceFor("title").Text == "read-2" and reads == 2)
+				assert(view:instanceFor("status").Text == "idle" and writes == 1)
+				view:destroy()
+			end,
+		},
+		{
 			name = "Form mutations validate before any step regardless of variant",
 			check = function()
 				for _, variant in { "primary", "secondary", "tertiary" } do

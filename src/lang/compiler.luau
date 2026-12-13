@@ -341,7 +341,22 @@ function Compiler.compile(raw: Statement, library: Library, final: boolean, refe
 			if failed then
 				return { kind = "omit", pos = pos }
 			end
-			return { kind = "component", pos = pos, name = name, props = props, id = id, named = top }
+			-- A trailing state token only settles an open field when it
+			-- occupies a binding slot, not a dynamic name or placeholder.
+			local last = node.args[#node.args]
+			local bound = node.delimitedState
+				and last
+				and last.kind == "ref"
+				and sig.bindable[sig.keys[#node.args]]
+			return {
+				kind = "component",
+				pendingInput = not final and node.implicitClose and not bound or nil,
+				pos = pos,
+				name = name,
+				props = props,
+				id = id,
+				named = top,
+			}
 		elseif node.kind == "array" then
 			local items = {}
 			for index, item in node.items do

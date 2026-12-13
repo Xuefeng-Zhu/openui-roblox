@@ -144,7 +144,7 @@ local function input(ctx: Context): any
 		end
 	end, {
 		-- A later positional argument may still supply a state binding.
-		readOnly = not ctx.canEditInput(props.value),
+		readOnly = not ctx.canEditInput(),
 		height = if multiline then math.clamp(tonumber(props.rows) or 3, 2, 16) * 22 + 10 else 38,
 		placeholder = props.placeholder
 			or (if dateRange then "YYYY-MM-DD / YYYY-MM-DD" elseif date then "YYYY-MM-DD" else ""),
@@ -153,7 +153,7 @@ local function input(ctx: Context): any
 		invalid = issue ~= nil,
 	})
 	ctx.expose(box)
-	if date then
+	if date and box.TextEditable then
 		Calendar(ctx, root, value, write)
 	end
 	Forms.errorText(ctx, root, issue)
@@ -177,6 +177,7 @@ local function choices(ctx: Context): any
 		end
 	end
 	local current, write, issue = bind(ctx, initial)
+	local editable = ctx.canEditInput()
 	local caption = props.placeholder or "Choose an option"
 	if select then
 		for _, item in items do
@@ -193,7 +194,8 @@ local function choices(ctx: Context): any
 				ctx.localState.open = not ctx.localState.open
 				ctx.invalidate()
 			end,
-			{ BackgroundColor3 = theme.raised, TextColor3 = theme.text }
+			{ BackgroundColor3 = theme.raised, TextColor3 = theme.text },
+			not editable
 		)
 		ctx.expose(trigger)
 	end
@@ -211,7 +213,7 @@ local function choices(ctx: Context): any
 				then (if selected then "☑  " else "☐  ")
 				elseif selected then "✓  "
 				else ""
-			local disabled = option.disabled == true
+			local disabled = not editable or option.disabled == true
 			local key = "Option_" .. item.id .. "_" .. tostring(index)
 			local button = UI.button(
 				ctx,
@@ -322,6 +324,7 @@ local function slider(ctx: Context): any
 		root,
 		UI.textValue(props.label or props.name) .. "  ·  " .. table.concat(amountText, " – ")
 	)
+	local editable = span > 0 and ctx.canEditInput()
 	local track = ctx.part("Track", "TextButton", {
 		LayoutOrder = 1,
 		Size = env.UDim2.new(1, -20, 0, 36),
@@ -329,8 +332,9 @@ local function slider(ctx: Context): any
 		BorderSizePixel = 0,
 		Text = "",
 		AutoButtonColor = false,
-		Selectable = span > 0,
-		Active = span > 0,
+		Selectable = editable,
+		Active = editable,
+		Interactable = editable,
 	}, root)
 	local rail = UI.frame(ctx, "Rail", track, {
 		AnchorPoint = env.Vector2.new(0, 0.5),
@@ -363,7 +367,7 @@ local function slider(ctx: Context): any
 		})
 		UI.round(ctx, key, thumb, 8)
 	end
-	if span > 0 then
+	if editable then
 		ctx.focus(track)
 		local userInput, gui, enum = env.UserInputService, env.GuiService, env.Enum
 		local function targetAt(input: any): number

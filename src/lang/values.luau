@@ -349,7 +349,7 @@ local function stableSort<T>(items: { T }, less: (T, T) -> boolean): { T }
 	return items
 end
 
-function Values.builtin(name: string, args: { Value }): Value
+function Values.builtin(name: string, args: { Value }, compareStrings: ((string, string) -> number)?): Value
 	local input = args[1]
 	if name == "Round" or name == "Abs" or name == "Floor" or name == "Ceil" then
 		local places = math.clamp(Values.number(args[2]), -308, 308)
@@ -409,7 +409,11 @@ function Values.builtin(name: string, args: { Value }): Value
 		local desc = args[3] == "desc"
 		for index, value in input do
 			local key = fieldValue(value, field)
-			local primary, secondary, tertiary = Collation.key(Values.string(key))
+			local text = Values.string(key)
+			local primary, secondary, tertiary = text, "", ""
+			if not compareStrings then
+				primary, secondary, tertiary = Collation.key(text)
+			end
 			sorted[index] = {
 				value = value,
 				numeric = if key ~= "" then Values.numeric(key) else nil,
@@ -423,6 +427,9 @@ function Values.builtin(name: string, args: { Value }): Value
 				if a.numeric ~= b.numeric then
 					return if desc then a.numeric > b.numeric else a.numeric < b.numeric
 				end
+			elseif compareStrings then
+				local order = compareStrings(a.primary, b.primary)
+				return if desc then order > 0 else order < 0
 			else
 				if a.primary ~= b.primary then
 					return if desc then a.primary > b.primary else a.primary < b.primary

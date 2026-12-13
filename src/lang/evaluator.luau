@@ -177,7 +177,7 @@ function Evaluator.new(options: Options)
 			for index, argument in args do
 				inputs[index] = Values.normalize(evaluate(argument, ctx, depth))
 			end
-			return Values.builtin(name, inputs)
+			return Values.builtin(name, inputs, library.compareStrings)
 		elseif defaultsOnly then
 			return Model.null
 		elseif name == "Action" then
@@ -284,7 +284,9 @@ function Evaluator.new(options: Options)
 				return Model.omit
 			end
 		end
-		return Model.element(node.name, props, node.id, node.named)
+		local element = Model.element(node.name, props, node.id, node.named)
+		element.pendingInput = node.pendingInput
+		return element
 	end
 
 	evaluate = function(node: Node, ctx: Context, depth: number): Value

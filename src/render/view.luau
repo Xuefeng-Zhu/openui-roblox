@@ -54,6 +54,7 @@ type Data = {
 	_placeholder: any,
 	_disposed: boolean,
 	_processing: boolean,
+	_actionsDirty: boolean,
 	_actionsPaused: boolean,
 	_onActionComplete: (({ Actions.Event }) -> ())?,
 	_validated: { [State.Field]: boolean },
@@ -115,10 +116,20 @@ local function canDispatch(self: View): boolean
 	return not self._disposed and not self._actionsPaused and #self._chunks == 0
 end
 
+-- A field write publishes a new frame immediately, but its listeners normally
+-- change on Heartbeat. Reconcile before looking up the activated action.
+local function refreshActions(self: View)
+	if self._actionsDirty and self._runtime.finished and canDispatch(self) then
+		cancelFrame(self)
+		self:_render()
+	end
+end
+
 local function render(self: View, diagnostics: { Model.Diagnostic }?)
 	if self._disposed then
 		return
 	end
+	self._actionsDirty = false
 	local frame = self._runtime.frame
 	local modals = {}
 	local gui = self.env.GuiService
@@ -128,9 +139,8 @@ local function render(self: View, diagnostics: { Model.Diagnostic }?)
 	local driver: Tree.Driver = {
 		env = self.env,
 		actionsEnabled = self._runtime.finished and canDispatch(self),
-		canEditInput = function(value)
-			return self._runtime.finished
-				or (Model.isBinding(value) and self._runtime.program.defaults[value.name] ~= nil)
+		isSubmission = function(action, label)
+			return self._runtime:isSubmission(action, label)
 		end,
 		report = function(diagnostic)
 			if not diagnostics then
@@ -207,7 +217,11 @@ local function render(self: View, diagnostics: { Model.Diagnostic }?)
 				self._submitters[key] = { instance = instance, callback = callback }
 			end
 		end,
+		refreshActions = function()
+			refreshActions(self)
+		end,
 		submitForm = function(scope)
+			refreshActions(self)
 			local submitter = self._submitters[scope or ""]
 			if submitter and Focus.visible(submitter.instance) then
 				submitter.callback()
@@ -373,6 +387,7 @@ function View.mount(parent: any, options: Options?): View
 		_lastErrors = {},
 		_disposed = false,
 		_processing = false,
+		_actionsDirty = false,
 		_actionsPaused = false,
 	}, View)
 	local tools = table.clone(settings.tools or {}) :: Tools.Options
@@ -385,6 +400,7 @@ function View.mount(parent: any, options: Options?): View
 			return canDispatch(self)
 		end,
 		onFrame = function()
+			self._actionsDirty = true
 			self:_schedule()
 		end,
 		onReset = function(name)
@@ -439,6 +455,7 @@ function View.push(self: View, chunk: string)
 		if first then
 			-- A poll can fire before Heartbeat, or finish() can flush immediately.
 			self._runtime.tools:pause()
+			table.clear(self._validated)
 			publishErrors(self, {})
 		end
 	end

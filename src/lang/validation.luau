@@ -19,6 +19,41 @@ local function validEmail(value: string): boolean
 	return value:match("^[^@]+@[^@]+%.[^@]+$") ~= nil
 end
 
+local function validIPv6(host: string): boolean
+	if #host > 45 then
+		return false
+	end
+	-- An embedded dotted quad occupies the last two 16-bit groups.
+	if host:find(".", 1, true) then
+		local prefix, quad = host:match("^(.*:)(%d+%.%d+%.%d+%.%d+)$")
+		if not prefix then
+			return false
+		end
+		for octet in quad:gmatch("%d+") do
+			if octet:match("^0%d") or (tonumber(octet) :: number) > 255 then
+				return false
+			end
+		end
+		host = prefix .. "0:0"
+	end
+	local compression = host:find("::", 1, true)
+	if
+		host:match("^:[^:]")
+		or host:match("[^:]:$")
+		or compression and host:find("::", compression + 1, true)
+	then
+		return false
+	end
+	local count = 0
+	for group in host:gmatch("%x+") do
+		if #group > 4 then
+			return false
+		end
+		count += 1
+	end
+	return if compression then count < 8 else count == 8
+end
+
 local function validUrl(value: string): boolean
 	for _, point in Regex.units(value) do
 		if Regex.space(point) or point < 32 then
@@ -32,10 +67,15 @@ local function validUrl(value: string): boolean
 	local hostPort = authority:match(".*@(.*)$") or authority
 	local host, port
 	if hostPort:sub(1, 1) == "[" then
-		host, port = hostPort:match("^(%[[%x:%.]+%]):?(%d*)$")
-		if host and not host:find(":", 1, true) then
+		local address, suffix = hostPort:match("^%[([%x:%.]+)%](.*)$")
+		if not address or not validIPv6(address) then
 			return false
 		end
+		if suffix == "" then
+			return true
+		end
+		port = suffix:match("^:(%d+)$")
+		host = if port then address else nil
 	else
 		host, port = hostPort:match("^([^:%[%]<>\\" .. '"' .. "|^%%]+):?(%d*)$")
 	end

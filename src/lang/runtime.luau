@@ -125,7 +125,7 @@ function Runtime.new(options: Options?): Runtime
 	return self
 end
 
-function Runtime.begin(self: Runtime)
+local function beginResponse(self: Runtime, editing: boolean)
 	self.tools:pause()
 	self.parser:begin()
 	self.store:discardProvisional()
@@ -134,6 +134,14 @@ function Runtime.begin(self: Runtime)
 	self.generation += 1
 	table.clear(self._setErrors)
 	self.program = self.parser:pushProgram("")
+	if not editing then
+		-- Retire completed reads and mutation status along with in-flight work.
+		self.tools:mount(self.program)
+	end
+end
+
+function Runtime.begin(self: Runtime)
+	beginResponse(self, false)
 	notifyErrors(self, {})
 end
 
@@ -159,15 +167,19 @@ function Runtime.finish(self: Runtime): Result
 	return self.frame
 end
 
-function Runtime.mount(self: Runtime, source: string): Result
-	self:begin()
+local function loadResponse(self: Runtime, source: string, editing: boolean): Result
+	beginResponse(self, editing)
 	self.source = source
 	self.parser:pushProgram(source)
 	return self:finish()
 end
 
+function Runtime.mount(self: Runtime, source: string): Result
+	return loadResponse(self, source, false)
+end
+
 function Runtime.merge(self: Runtime, patch: string): Result
-	return self:mount(self.parser:merge(self.source, patch))
+	return loadResponse(self, self.parser:merge(self.source, patch), true)
 end
 
 local function stateChanged(self: Runtime)
@@ -220,7 +232,6 @@ end
 function Runtime.clear(self: Runtime)
 	-- Reset to an idle stream. Finalizing empty input would report a missing root.
 	self:begin()
-	self.tools:mount(self.program)
 	self:restore(Model.object(), {})
 end
 
@@ -238,15 +249,31 @@ function Runtime.toolStatus(self: Runtime, name: string): Object?
 	return self.tools:status(name)
 end
 
-local function runsMutation(self: Runtime, action: Value): boolean
-	if Model.isAction(action) then
-		for _, step in action.steps do
-			if step.name == "Run" then
-				local target = self.program.byName[step.args[1]]
-				if target and target.kind == "mutation" then
-					return true
-				end
+function Runtime.isSubmission(self: Runtime, action: Value, label: Value): boolean
+	if Model.isNull(action) then
+		return true
+	end
+	if not Model.isAction(action) then
+		return false
+	end
+	-- Button has no cancel role. Only exempt a standalone Cancel message,
+	-- never a plan that also writes data.
+	if
+		type(label) == "string"
+		and label:lower() == "cancel"
+		and #action.steps == 1
+		and action.steps[1].name == "ToAssistant"
+	then
+		return false
+	end
+	for _, step in action.steps do
+		if step.name == "Run" then
+			local target = self.program.byName[step.args[1]]
+			if target and target.kind == "mutation" then
+				return true
 			end
+		elseif step.name ~= "Set" and step.name ~= "Reset" and step.name ~= "OpenUrl" then
+			return true
 		end
 	end
 	return false
@@ -268,7 +295,7 @@ function Runtime.press(
 	if not active() then
 		return false, nil
 	end
-	if submit or (scope ~= nil and runsMutation(self, action)) then
+	if (scope ~= nil or submit) and self:isSubmission(action, label) then
 		local failures = self:validate(scope)
 		if next(failures) then
 			return false, failures

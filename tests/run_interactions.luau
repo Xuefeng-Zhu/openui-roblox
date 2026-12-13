@@ -55,8 +55,30 @@ local function mountFields(runtime: Runtime.Runtime): ({ [string]: Field }, { [s
 	end
 end
 
+local function recordingTool(name: string, calls: { Object }, results: Object): Tools.Tool
+	return function(args)
+		table.insert(calls, Model.object({ tool = name, args = args }))
+		return results[name]
+	end
+end
+
 return function(rendered: boolean?): Support.Counts
 	local tests = {}
+	if not rendered then
+		table.insert(tests, {
+			name = "Identical tool calls remain distinct in the interaction trace",
+			check = function()
+				local calls: { Object } = {}
+				local read = recordingTool("read", calls, {})
+				read(Model.object())
+				local expected = table.clone(calls)
+				read(Model.object())
+				assert(not Model.equal(calls, expected), "A redundant read matched a single expected call")
+				table.insert(expected, expected[1])
+				Support.equal(calls, expected, "Two intentional reads")
+			end,
+		})
+	end
 	for _, path in Support.cases() do
 		local interactionPath = path .. "/interactions.json"
 		if not fs.isFile(interactionPath) then
@@ -73,13 +95,7 @@ return function(rendered: boolean?): Support.Counts
 				for _, interaction in fixture.interactions do
 					if interaction.tool and not provider[interaction.tool] then
 						local name = interaction.tool
-						provider[name] = function(args)
-							local call = Model.object({ tool = name, args = args })
-							if not Model.equal(calls[#calls], call) then
-								table.insert(calls, call)
-							end
-							return results[name]
-						end
+						provider[name] = recordingTool(name, calls, results)
 					end
 				end
 				local runtime = Runtime.new({

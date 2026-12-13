@@ -21,7 +21,8 @@ export type Context = {
 	scope: string?,
 	submit: boolean,
 	actionsEnabled: boolean,
-	canEditInput: (any) -> boolean,
+	canEditInput: (any?) -> boolean,
+	isSubmission: (any, any) -> boolean,
 	part: (string, string, Props?, InstanceLike?) -> InstanceLike,
 	mount: (string, any, InstanceLike?, Placement?) -> (),
 	bind: (string, FieldOptions) -> (any, (any) -> (), string?),
@@ -29,14 +30,14 @@ export type Context = {
 	submitForm: () -> (),
 	onSubmit: (InstanceLike, () -> ()) -> (),
 	expose: (InstanceLike) -> (),
-	listen: (string, any, Callback) -> (),
+	listen: (string, any, Callback, boolean?) -> (),
 	onCleanup: (Callback) -> (),
 	focus: (InstanceLike) -> (),
 	modal: (() -> ()) -> InstanceLike,
 	invalidate: () -> (),
 }
 type Binding = { field: State.Field, cleanup: () -> () }
-type Listener = { signal: any, connection: any, callback: Callback }
+type Listener = { signal: any, connection: any, callback: Callback, before: (() -> ())? }
 type Entry = {
 	element: Model.Element,
 	children: { [string]: Entry },
@@ -51,7 +52,7 @@ type Entry = {
 export type Driver = {
 	env: Environment.Environment,
 	actionsEnabled: boolean,
-	canEditInput: (any) -> boolean,
+	isSubmission: (any, any) -> boolean,
 	theme: any,
 	draw: (string) -> Draw,
 	isCustom: ((string) -> boolean)?,
@@ -61,6 +62,7 @@ export type Driver = {
 	writeField: (State.Field, any) -> (),
 	fieldError: (State.Field) -> string?,
 	dispatch: (any, any, string?, boolean) -> boolean,
+	refreshActions: () -> (),
 	submitForm: (string?) -> (),
 	onSubmit: (string?, InstanceLike, () -> ()) -> (),
 	invalidate: () -> (),
@@ -202,7 +204,10 @@ local function update(
 	ctx = {
 		id = element.id,
 		actionsEnabled = driver.actionsEnabled,
-		canEditInput = driver.canEditInput,
+		isSubmission = driver.isSubmission,
+		canEditInput = function()
+			return not element.pendingInput
+		end,
 		type = element.type,
 		props = element.props,
 		env = driver.env,
@@ -328,7 +333,9 @@ local function update(
 			local active = bound.field
 			return driver.readField(active),
 				function(value)
-					driver.writeField(active, value)
+					if not element.pendingInput then
+						driver.writeField(active, value)
+					end
 				end,
 				driver.fieldError(active)
 		end,
@@ -346,7 +353,7 @@ local function update(
 		expose = function(instance)
 			exposed = instance
 		end,
-		listen = function(key, event, callback)
+		listen = function(key, event, callback, activation)
 			afterDraw(function()
 				local listener = node.listeners[key]
 				if listener and listener.signal ~= event then
@@ -356,6 +363,12 @@ local function update(
 				if not listener then
 					local record: Listener = { signal = event, connection = nil, callback = callback }
 					record.connection = event:Connect(function(...)
+						if record.before then
+							record.before()
+							if not record.connection.Connected then
+								return
+							end
+						end
 						record.callback(...)
 					end)
 					listener = record
@@ -363,6 +376,7 @@ local function update(
 				else
 					listener.callback = callback
 				end
+				listener.before = if activation then driver.refreshActions else nil
 				usedListeners[key] = true
 			end)
 		end,

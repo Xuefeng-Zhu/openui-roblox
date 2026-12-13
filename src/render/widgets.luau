@@ -148,7 +148,7 @@ function Widgets.button(
 	local button = ctx.part(key, "TextButton", settings, parent)
 	Widgets.round(ctx, key, button, 7)
 	ctx.part(key .. "_text_size", "UITextSizeConstraint", { MinTextSize = 12, MaxTextSize = 28 }, button)
-	ctx.listen(key .. "_activated", button.Activated, callback)
+	ctx.listen(key .. "_activated", button.Activated, callback, true)
 	if settings.Selectable then
 		ctx.focus(button)
 	end
@@ -203,16 +203,7 @@ end
 function Widgets.actionButton(ctx: Context, label: string, action: any): any
 	local theme, props = ctx.theme, ctx.props
 	local primary = not props.variant or props.variant == "primary"
-	local submit = primary and (ctx.submit or ctx.scope ~= nil)
-	if submit and Model.isAction(action) then
-		submit = false
-		for _, step in action.steps do
-			if step.name ~= "Set" and step.name ~= "Reset" and step.name ~= "OpenUrl" then
-				submit = true
-				break
-			end
-		end
-	end
+	local submit = (ctx.submit or ctx.scope ~= nil) and ctx.isSubmission(action, label)
 	local function activate()
 		ctx.dispatch(action, label, submit)
 	end

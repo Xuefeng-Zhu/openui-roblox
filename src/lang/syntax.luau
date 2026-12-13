@@ -86,14 +86,19 @@ local function parse(
 		return "?"
 	end
 	local expression: (number, number) -> Node
+	local function startsComponent(at: number): boolean
+		local token, open = tokens[at], tokens[at + 1]
+		return token ~= nil
+			and token.kind == "name"
+			and token.value:match("^[A-Z]") ~= nil
+			and token.value ~= "Action"
+			and open ~= nil
+			and open.kind == "("
+	end
 	-- Synchronize on the next sibling only for an explicitly closed component.
 	-- Never salvage a partial action plan or guess the end of an unfinished call.
 	local function skipMalformedChild(first: number): boolean
-		local token = tokens[first]
-		if limited or token.kind ~= "name" or not token.value:match("^[A-Z]") or token.value == "Action" then
-			return false
-		end
-		if not tokens[first + 1] or tokens[first + 1].kind ~= "(" then
+		if limited or not startsComponent(first) then
 			return false
 		end
 		local nesting = 0
@@ -108,7 +113,7 @@ local function parse(
 					if
 						current.pos.offset <= current.last
 						and following
-						and (following.kind == "," or following.kind == "]")
+						and (following.kind == "," or following.kind == "]" or startsComponent(cursor + 1))
 					then
 						index = cursor + 1
 						return true
@@ -161,12 +166,19 @@ local function parse(
 			end
 			if accept("(") then
 				local args = sequence(")", depth)
+				-- Keep this local to the call. An outer array or a sibling may
+				-- still be open after this call has already closed.
+				local close, previous = tokens[index - 1], tokens[index - 2]
+				local implicit = close and close.pos.offset > close.last
 				if kind == "function" or (name:match("^[A-Z]") and not unprefixed[name]) then
 					return {
 						kind = "call",
 						pos = pos,
 						name = name,
 						prefixed = kind == "function",
+						implicitClose = implicit or nil,
+						delimitedState = implicit and previous.kind == "state" and previous.last < #source
+							or nil,
 						args = args,
 					}
 				end

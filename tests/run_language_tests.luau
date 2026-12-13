@@ -19,6 +19,76 @@ end
 return function(): Support.Counts
 	return Support.run("Language unit tests", {
 		{
+			name = "Recovery recognizes an adjacent component without a comma",
+			check = function()
+				local source = 'root=Stack([Text("ok"), Text(1 + ) Text("last")])'
+				local result = parser():parse(source)
+				local children = root(result).props.children
+				assert(#children == 2 and children[1].props.text == "ok" and children[2].props.text == "last")
+				local issue = assert(result.errors[1])
+				assert(#result.errors == 1 and issue.code == "parse-failed")
+				assert(issue.position and issue.position.offset == source:find("Text(1", 1, true))
+			end,
+		},
+		{
+			name = "Repeated edits coalesce diagnostics until a repair or new stream",
+			check = function()
+				local counts = {}
+				local runtime = OpenUI.Runtime.new({
+					onErrors = function(errors)
+						table.insert(counts, #errors)
+					end,
+				})
+				local bad = "root=Stack([Mystery()])"
+				runtime:mount(bad)
+				runtime:mount(bad)
+				runtime:merge(bad)
+				runtime:merge("root=Stack([])")
+				runtime:merge(bad)
+				runtime:push(bad)
+				runtime:finish()
+				Support.equal(counts, { 1, 0, 1, 0, 1 }, "Diagnostic lifetime")
+			end,
+		},
+		{
+			name = "URL validation checks IPv6 group counts, compression and port separators",
+			check = function()
+				for _, host in
+					{ "[::]", "[::1]:443", "[2001:db8::1]", "[::ffff:192.0.2.1]", "[1:2:3:4:5:6:7:8]" }
+				do
+					assert(not Validation.check("https://" .. host .. "/", { url = true }), host)
+				end
+				for _, host in
+					{
+						"[:::]",
+						"[::1]443",
+						"[::1]:65536",
+						"[::1::2]",
+						"[1:2]",
+						"[::ffff:300.0.0.1]",
+						"[1:2:3:4:5:6:7:8::]",
+					}
+				do
+					assert(Validation.check("https://" .. host, { url = true }), host)
+				end
+			end,
+		},
+		{
+			name = "A host comparator can supply mixed-script string ordering for Sort",
+			check = function()
+				local library = table.clone(Support.library)
+				local order = { ["כ"] = 1, ["ך"] = 2, ["ก"] = 3, ["ア"] = 4, ["い"] = 5 }
+				library.compareStrings = function(a, b)
+					return order[a] - order[b]
+				end
+				local custom = Parser.new(library)
+				local result =
+					custom:parse('root=Stack([Table([Col("x",@Sort(["い","ア","ך","כ","ก"],""))])])')
+				local data = root(result).props.children[1].props.columns[1].props.data
+				Support.equal(data, { "כ", "ך", "ก", "ア", "い" }, "Host ordering")
+			end,
+		},
+		{
 			name = "An independent query survives a heading edit without refetching",
 			check = function()
 				local calls = 0

@@ -17,6 +17,7 @@ export type Signature = {
 
 export type Library = {
 	document: Object,
+	compareStrings: ((string, string) -> number)?,
 	root: string?,
 	components: { [string]: Signature },
 	functions: { [string]: Signature },
@@ -259,7 +260,9 @@ function LibrarySpec.extend(library: Library, input: string | Object): Library
 		end
 		document.componentGroups = groups
 	end
-	return LibrarySpec.new(document)
+	local extended = LibrarySpec.new(document)
+	extended.compareStrings = library.compareStrings
+	return extended
 end
 
 function LibrarySpec.default(): Library

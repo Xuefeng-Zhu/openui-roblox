@@ -14,8 +14,24 @@ export type Node =
 	| { kind: "binary", pos: Position, op: string, left: Node, right: Node }
 	| { kind: "ternary", pos: Position, test: Node, yes: Node, no: Node }
 	| { kind: "member" | "index", pos: Position, value: Node, key: Node }
-	| { kind: "call", pos: Position, name: string, prefixed: boolean, args: { Node } }
-	| { kind: "component", pos: Position, name: string, id: string, named: boolean, props: { [string]: Node } }
+	| {
+		kind: "call",
+		pos: Position,
+		name: string,
+		implicitClose: boolean?,
+		delimitedState: boolean?,
+		prefixed: boolean,
+		args: { Node },
+	}
+	| {
+		kind: "component",
+		pos: Position,
+		name: string,
+		id: string,
+		pendingInput: boolean?,
+		named: boolean,
+		props: { [string]: Node },
+	}
 	| { kind: "omit", pos: Position }
 
 export type StatementKind = "value" | "state" | "query" | "mutation"
@@ -49,7 +65,7 @@ export type ActionStep = {
 	source: Deferred?,
 }
 export type Action = { steps: { ActionStep } }
-export type Element = { type: string, props: Object, id: string, named: boolean }
+export type Element = { type: string, props: Object, pendingInput: boolean?, id: string, named: boolean }
 export type Binding = { name: string }
 export type Result = {
 	root: Element?,

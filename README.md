@@ -88,13 +88,15 @@ view:edit('heading = TextContent("Shift complete")')
 
 Use `view:setResponse(source)` for complete responses. `push` batches chunks until the next Heartbeat, and `finish` flushes any queued text. An incomplete action or object key can keep the previous rendering of that statement until more text arrives.
 
-Unbound text inputs stay read-only until completion. A resolved binding accepts edits even if its default arrives later. Set `placeholders = true` to display a placeholder while a response is incomplete.
+Fields accept edits when their call closes, even while the rest of the response streams. A state binding can also accept edits once whitespace ends its variable name. Later defaults preserve user edits. Set `placeholders = true` to display a placeholder while a response is incomplete.
 
-`edit` merges a patch into the current response and keeps compatible Instances mounted. Independent queries and mutations remain until explicitly deleted with `name = null`. Chat pauses polling while an edit is pending.
+`edit` merges a patch into the current response and keeps compatible Instances mounted. Independent queries and mutations remain until explicitly deleted with `name = null`. Chat pauses polling while an edit is pending. A fresh response started with `setResponse` or a new `push` after completion resets mutation status and runs queries again at completion.
 
 Save progress with `view:getState()` and restore it with `view:setState(snapshot)`. `view:instanceFor("reply")` gives the control for a statement ID. `view:reset()` clears the response and state, and `view:destroy()` removes the view.
 
-Form submissions include only mounted fields. Removed fields keep their drafts for reinsertion. Form mutations validate all fields regardless of button style. The `view.action` signal carries the same event as `onAction`. Roblox hosts receive `open_url` as an event.
+Form submissions include only mounted fields. Removed fields keep their drafts for reinsertion. Form mutations and host submissions validate all fields regardless of button style. A button labeled `Cancel` with a single `@ToAssistant` step can dismiss an incomplete form. Query refreshes and resets also bypass validation. The `view.action` signal carries the same event as `onAction`. Roblox hosts receive `open_url` as an event.
+
+The bundled `@Sort` tables fall back to code point order for unsupported scripts. To supply locale-specific ordering, clone the library with `local library = table.clone(OpenUI.getLibrary())`, set `library.compareStrings` and pass `{ library = library }` to `OpenUI.mount`. The callback takes two strings and returns a negative number, zero or a positive number for less than, equal or greater than. Numeric pairs still use numeric order.
 
 Supply query and mutation handlers as `tools = { provider = { toolName = handler } }`. A handler receives the evaluated arguments and may yield or raise an error. The view shows query progress and Retry, retaining the last successful result during a refresh or after a failed refresh.
 

@@ -13,6 +13,17 @@ gui.Name = "OpenUIDemo"
 gui.ResetOnSpawn = false
 gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 
+-- Keep the full-screen sample clear of Roblox overlays on small Studio viewports.
+local starterGui = game:GetService("StarterGui")
+for _, overlay in { Enum.CoreGuiType.Chat, Enum.CoreGuiType.PlayerList } do
+	if starterGui:GetCoreGuiEnabled(overlay) then
+		starterGui:SetCoreGuiEnabled(overlay, false)
+		gui.Destroying:Connect(function()
+			starterGui:SetCoreGuiEnabled(overlay, true)
+		end)
+	end
+end
+
 local panel = Instance.new("Frame")
 panel.Name = "DemoPanel"
 panel.AnchorPoint = Vector2.new(0.5, 0.5)

@@ -185,18 +185,29 @@ local function choices(ctx: Context): any
 				caption = item.props.label
 			end
 		end
-		local trigger = UI.button(
-			ctx,
-			"Select",
-			root,
-			caption .. (if ctx.localState.open then "  ▴" else "  ▾"),
-			function()
-				ctx.localState.open = not ctx.localState.open
-				ctx.invalidate()
-			end,
-			{ BackgroundColor3 = theme.raised, TextColor3 = theme.text },
-			not editable
-		)
+		local env = ctx.env
+		local trigger = UI.button(ctx, "Select", root, caption, function()
+			ctx.localState.open = not ctx.localState.open
+			ctx.invalidate()
+		end, {
+			BackgroundColor3 = theme.raised,
+			TextColor3 = theme.text,
+			TextTruncate = env.Enum.TextTruncate.AtEnd,
+		}, not editable)
+		-- Draw in the right padding so the indicator works with any font or caption length.
+		UI.padding(ctx, "Select", trigger, 28, 0)
+		local angle = if ctx.localState.open then -45 else 45
+		for name, side in { ChevronLeft = -1, ChevronRight = 1 } do
+			ctx.part(name, "Frame", {
+				AnchorPoint = env.Vector2.new(0.5, 0.5),
+				Position = env.UDim2.new(1, 12 + side * 3, 0.5, 0),
+				Size = env.UDim2.fromOffset(9, 2),
+				Rotation = -side * angle,
+				BackgroundColor3 = trigger.TextColor3,
+				BackgroundTransparency = trigger.TextTransparency,
+				BorderSizePixel = 0,
+			}, trigger)
+		end
 		ctx.expose(trigger)
 	end
 	if not select or ctx.localState.open then

@@ -23,6 +23,8 @@ The place includes the renderer, recorded responses, custom inventory control an
 
 **Dashboard** (key **1**) plays the recorded station overview.
 
+The full-screen demo and Hello LocalScripts hide Roblox chat and the player list while their ScreenGui is mounted. They restore the overlays they hid when the ScreenGui is destroyed. Mounting OpenUI on its own leaves CoreGui settings unchanged.
+
 ## Install the module and render Hello
 
 Build the standalone model from the repository root.

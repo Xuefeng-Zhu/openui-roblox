@@ -338,6 +338,26 @@ dialog = Modal("Second", $show, [TextContent("Body")])
 			end,
 		},
 		{
+			name = "Select draws a reversible chevron without adding glyphs to its caption",
+			check = function()
+				local view, env = mount([[
+root = Stack([picker])
+picker = Select("pick", [SelectItem("day", "Day Shift")])
+]])
+				local picker = view:instanceFor("picker")
+				assert(picker.Text == "Choose an option")
+				local left = assert(picker:FindFirstChild("ChevronLeft"))
+				local right = assert(picker:FindFirstChild("ChevronRight"))
+				assert(left.Rotation == 45 and right.Rotation == -45)
+				click(env, picker)
+				assert(left.Rotation == -45 and right.Rotation == 45)
+				click(env, picker.NextSelectionDown)
+				assert(picker.Text == "Day Shift")
+				assert(left.Rotation == 45 and right.Rotation == -45)
+				view:destroy()
+			end,
+		},
+		{
 			name = "native selection order skips hidden or disabled controls and recovers after edits",
 			check = function()
 				local view, env = mount([[

@@ -10,6 +10,17 @@ screenGui.Name = "OpenUIHello"
 screenGui.ResetOnSpawn = false
 screenGui.Parent = player:WaitForChild("PlayerGui")
 
+-- Keep the full-screen sample clear of Roblox overlays on small Studio viewports.
+local starterGui = game:GetService("StarterGui")
+for _, overlay in { Enum.CoreGuiType.Chat, Enum.CoreGuiType.PlayerList } do
+	if starterGui:GetCoreGuiEnabled(overlay) then
+		starterGui:SetCoreGuiEnabled(overlay, false)
+		screenGui.Destroying:Connect(function()
+			starterGui:SetCoreGuiEnabled(overlay, true)
+		end)
+	end
+end
+
 local view = OpenUI.mount(screenGui)
 view:setResponse('root = Stack([greeting])\ngreeting = TextContent("Hello")')
 

@@ -29,6 +29,7 @@ export type Node =
 		name: string,
 		id: string,
 		pendingInput: boolean?,
+		pendingSlots: { [string]: boolean }?,
 		named: boolean,
 		props: { [string]: Node },
 	}
@@ -65,7 +66,14 @@ export type ActionStep = {
 	source: Deferred?,
 }
 export type Action = { steps: { ActionStep } }
-export type Element = { type: string, props: Object, pendingInput: boolean?, id: string, named: boolean }
+export type Element = {
+	type: string,
+	props: Object,
+	pendingInput: boolean?,
+	pendingSlots: { [string]: boolean }?,
+	id: string,
+	named: boolean,
+}
 export type Binding = { name: string }
 export type Result = {
 	root: Element?,

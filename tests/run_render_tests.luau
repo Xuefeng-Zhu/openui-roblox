@@ -26,12 +26,65 @@ field=Input("f",null,null,null,$a]])
 				assert(not box.TextEditable)
 				view:push(" ")
 				env.tick()
+				assert(not box.TextEditable)
+				view:push(")")
+				env.tick()
 				assert(box.TextEditable)
 				Mock.typeText(box, "user")
-				view:push(')\n$abc="B"')
+				view:push('\n$abc="B"')
 				view:finish()
 				assert(view:instanceFor("t").Text == "a=A" and box.Text == "user")
 				assert(view:getState().state["$abc"] == "user")
+				view:destroy()
+			end,
+		},
+		{
+			name = "Whitespace after a streamed binding does not settle it",
+			check = function()
+				local env = Mock.new()
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env })
+				view:push([[$abc="A"
+root=Stack([field])
+field=Input("f",null,null,null,$abc ]])
+				env.tick()
+				local box = assert(view:instanceFor("field"))
+				assert(not box.TextEditable)
+				Mock.typeText(box, "user")
+				env.tick()
+				assert(view:getState().state["$abc"] == "A")
+				view:push('+ "x")')
+				view:finish()
+				assert(view:getState().state["$abc"] == "A")
+				view:destroy()
+			end,
+		},
+		{
+			name = "A modal with a settled open binding can be dismissed mid-stream",
+			check = function()
+				local env = Mock.new()
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env })
+				view:push('$open=true\nroot=Modal("t",$open,[TextContent("a"')
+				env.tick()
+				local overlay = assert(view:instanceFor("root"))
+				local close = assert(overlay:FindFirstChild("Close", true))
+				Mock.click(close)
+				env.tick()
+				assert(view:getState().state["$open"] == false)
+				view:push(")])")
+				view:finish()
+				assert(view:getState().state["$open"] == false)
+				view:destroy()
+			end,
+		},
+		{
+			name = "A comma after a streamed binding settles it",
+			check = function()
+				local env = Mock.new()
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env })
+				view:push('$t="A"\nroot=TextArea("f",null,null,null,$t,')
+				env.tick()
+				local box = assert(view:instanceFor("root"))
+				assert(box.TextEditable)
 				view:destroy()
 			end,
 		},

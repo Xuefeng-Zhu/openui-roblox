@@ -341,16 +341,29 @@ function Compiler.compile(raw: Statement, library: Library, final: boolean, refe
 			if failed then
 				return { kind = "omit", pos = pos }
 			end
-			-- A trailing state token only settles an open field when it
-			-- occupies a binding slot, not a dynamic name or placeholder.
-			local last = node.args[#node.args]
-			local bound = node.delimitedState
-				and last
-				and last.kind == "ref"
-				and sig.bindable[sig.keys[#node.args]]
+			-- While the call is still open, each binding slot is settled
+			-- once a comma follows it. Unreached slots may still bind.
+			local pendingSlots: { [string]: boolean }? = nil
+			local hasBindable = false
+			if not final and node.implicitClose then
+				local count = #node.args
+				for index, key in sig.keys do
+					if sig.bindable[key] then
+						hasBindable = true
+						if index > count or (index == count and not node.delimitedState) then
+							pendingSlots = pendingSlots or {}
+							;(pendingSlots :: { [string]: boolean })[key] = true
+						end
+					end
+				end
+			end
+			local pendingInput = if hasBindable
+				then pendingSlots ~= nil
+				else not final and node.implicitClose == true
 			return {
 				kind = "component",
-				pendingInput = not final and node.implicitClose and not bound or nil,
+				pendingInput = pendingInput or nil,
+				pendingSlots = pendingSlots,
 				pos = pos,
 				name = name,
 				props = props,

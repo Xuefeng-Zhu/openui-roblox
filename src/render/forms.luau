@@ -121,7 +121,7 @@ local function bind(ctx: Context, initial: any?): (any, (any) -> (), string?)
 	local props = ctx.props
 	local value = if not Model.isNull(props.value) then props.value else initial
 	local name = UI.textValue(props.name, ctx.id)
-	return ctx.bind(name, { name = name, value = value, rules = props.rules })
+	return ctx.bind(name, { name = name, value = value, rules = props.rules, slot = "value" })
 end
 
 local function input(ctx: Context): any

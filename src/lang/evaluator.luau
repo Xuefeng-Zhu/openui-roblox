@@ -286,6 +286,7 @@ function Evaluator.new(options: Options)
 		end
 		local element = Model.element(node.name, props, node.id, node.named)
 		element.pendingInput = node.pendingInput
+		element.pendingSlots = node.pendingSlots
 		return element
 	end
 

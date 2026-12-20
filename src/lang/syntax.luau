@@ -168,6 +168,8 @@ local function parse(
 				local args = sequence(")", depth)
 				-- Keep this local to the call. An outer array or a sibling may
 				-- still be open after this call has already closed.
+				-- A streamed last argument is settled only by a trailing comma.
+				-- Whitespace may still be followed by an operator.
 				local close, previous = tokens[index - 1], tokens[index - 2]
 				local implicit = close and close.pos.offset > close.last
 				if kind == "function" or (name:match("^[A-Z]") and not unprefixed[name]) then
@@ -177,8 +179,7 @@ local function parse(
 						name = name,
 						prefixed = kind == "function",
 						implicitClose = implicit or nil,
-						delimitedState = implicit and previous.kind == "state" and previous.last < #source
-							or nil,
+						delimitedState = implicit and previous and previous.kind == "," or nil,
 						args = args,
 					}
 				end

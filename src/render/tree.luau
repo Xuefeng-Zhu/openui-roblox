@@ -10,7 +10,7 @@ type Props = Model.Object
 type Draw = (Context) -> InstanceLike
 
 export type Placement = { scope: string?, submit: boolean?, scopesForm: boolean?, flex: boolean? }
-export type FieldOptions = { name: string?, value: any, rules: Props?, componentType: string? }
+export type FieldOptions = { name: string?, value: any, rules: Props?, componentType: string?, slot: string? }
 export type Context = {
 	id: string,
 	type: string,
@@ -333,7 +333,8 @@ local function update(
 			local active = bound.field
 			return driver.readField(active),
 				function(value)
-					if not element.pendingInput then
+					local slots = element.pendingSlots
+					if not (if slots then slots[options.slot or key] else element.pendingInput) then
 						driver.writeField(active, value)
 					end
 				end,

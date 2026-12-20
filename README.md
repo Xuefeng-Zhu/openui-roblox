@@ -90,7 +90,7 @@ view:edit('heading = TextContent("Shift complete")')
 
 Use `view:setResponse(source)` for complete responses. `push` batches chunks until the next Heartbeat, and `finish` flushes any queued text. An incomplete action or object key can keep the previous rendering of that statement until more text arrives.
 
-Fields accept edits when their call closes, even while the rest of the response streams. A state binding can also accept edits once whitespace ends its variable name. Later defaults preserve user edits. Set `placeholders = true` to display a placeholder while a response is incomplete.
+Fields accept edits when their call closes, even while the rest of the response streams. Inside a call that is still streaming, a binding slot such as `value` or a Modal `open` accepts edits once a comma follows it. Whitespace alone does not settle a binding. Later defaults preserve user edits. Set `placeholders = true` to display a placeholder while a response is incomplete.
 
 `edit` merges a patch into the current response and keeps compatible Instances mounted. Independent queries and mutations remain until explicitly deleted with `name = null`. Chat pauses polling while an edit is pending. A fresh response started with `setResponse` or a new `push` after completion resets mutation status and runs queries again at completion.
 

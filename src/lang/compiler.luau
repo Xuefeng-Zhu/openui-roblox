@@ -352,7 +352,7 @@ function Compiler.compile(raw: Statement, library: Library, final: boolean, refe
 						hasBindable = true
 						if index > count or (index == count and not node.delimitedState) then
 							pendingSlots = pendingSlots or {}
-							;(pendingSlots :: { [string]: boolean })[key] = true
+							(pendingSlots :: { [string]: boolean })[key] = true
 						end
 					end
 				end

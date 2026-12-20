@@ -22,11 +22,11 @@ export type Context = {
 	submit: boolean,
 	actionsEnabled: boolean,
 	canEditInput: (any?) -> boolean,
-	isSubmission: (any, any) -> boolean,
+	isSubmission: (any, any, any?) -> boolean,
 	part: (string, string, Props?, InstanceLike?) -> InstanceLike,
 	mount: (string, any, InstanceLike?, Placement?) -> (),
 	bind: (string, FieldOptions) -> (any, (any) -> (), string?),
-	dispatch: (any, any, boolean?) -> boolean,
+	dispatch: (any, any, boolean?, any?) -> boolean,
 	submitForm: () -> (),
 	onSubmit: (InstanceLike, () -> ()) -> (),
 	expose: (InstanceLike) -> (),
@@ -52,7 +52,7 @@ type Entry = {
 export type Driver = {
 	env: Environment.Environment,
 	actionsEnabled: boolean,
-	isSubmission: (any, any) -> boolean,
+	isSubmission: (any, any, any?) -> boolean,
 	theme: any,
 	draw: (string) -> Draw,
 	isCustom: ((string) -> boolean)?,
@@ -61,7 +61,7 @@ export type Driver = {
 	readField: (State.Field) -> any,
 	writeField: (State.Field, any) -> (),
 	fieldError: (State.Field) -> string?,
-	dispatch: (any, any, string?, boolean) -> boolean,
+	dispatch: (any, any, string?, boolean, any?) -> boolean,
 	refreshActions: () -> (),
 	submitForm: (string?) -> (),
 	onSubmit: (string?, InstanceLike, () -> ()) -> (),
@@ -340,8 +340,14 @@ local function update(
 				end,
 				driver.fieldError(active)
 		end,
-		dispatch = function(action, label, shouldSubmit)
-			return driver.dispatch(action, label, scope, if shouldSubmit == nil then submit else shouldSubmit)
+		dispatch = function(action, label, shouldSubmit, variant)
+			return driver.dispatch(
+				action,
+				label,
+				scope,
+				if shouldSubmit == nil then submit else shouldSubmit,
+				variant
+			)
 		end,
 		onSubmit = function(instance, callback)
 			afterDraw(function()

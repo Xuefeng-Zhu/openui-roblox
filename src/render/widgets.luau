@@ -203,9 +203,9 @@ end
 function Widgets.actionButton(ctx: Context, label: string, action: any): any
 	local theme, props = ctx.theme, ctx.props
 	local primary = not props.variant or props.variant == "primary"
-	local submit = (ctx.submit or ctx.scope ~= nil) and ctx.isSubmission(action, label)
+	local submit = (ctx.submit or ctx.scope ~= nil) and ctx.isSubmission(action, label, props.variant)
 	local function activate()
-		ctx.dispatch(action, label, submit)
+		ctx.dispatch(action, label, submit, props.variant)
 	end
 	local heights = { ["extra-small"] = 28, small = 32, large = 44 }
 	local control = Widgets.button(ctx, "root", nil, label, activate, {

@@ -89,6 +89,33 @@ field=Input("f",null,null,null,$abc ]])
 			end,
 		},
 		{
+			name = "Secondary messages skip validation whatever their label",
+			check = function()
+				local env, events = Mock.new(), {}
+				local view = OpenUI.mount(env.Instance.new("Frame"), { env = env })
+				view.action:Connect(function(event)
+					table.insert(events, event)
+				end)
+				view:push([[
+root = Form("f", Buttons([send, back, annuler]), [FormControl("Title", title)])
+title = Input("title", "", "text", {required:true})
+send = Button("Send", @ToAssistant("Send"))
+back = Button("Back", @ToAssistant("Back"), "secondary")
+annuler = Button("Annuler", @ToAssistant("Annuler"), "tertiary")
+]])
+				view:finish()
+				env.tick()
+				Mock.click(view:instanceFor("send"))
+				env.tick()
+				assert(#events == 0 and view.root:FindFirstChild("ValidationError", true))
+				Mock.click(view:instanceFor("back"))
+				Mock.click(view:instanceFor("annuler"))
+				assert(#events == 2 and events[1].humanFriendlyMessage == "Back")
+				assert(events[2].humanFriendlyMessage == "Annuler")
+				view:destroy()
+			end,
+		},
+		{
 			name = "A complete unbound input can accept a draft before the stream ends",
 			check = function()
 				local env = Mock.new()

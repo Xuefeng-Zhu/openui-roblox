@@ -249,27 +249,27 @@ function Runtime.toolStatus(self: Runtime, name: string): Object?
 	return self.tools:status(name)
 end
 
-function Runtime.isSubmission(self: Runtime, action: Value, label: Value): boolean
+function Runtime.isSubmission(self: Runtime, action: Value, label: Value, variant: Value?): boolean
+	-- Messages to the assistant submit form state from a primary or
+	-- default button, or when they carry explicit context. Other buttons,
+	-- such as Back or a localized cancel, send their message without
+	-- validation.
+	local primary = variant == nil or Model.isNull(variant) or variant == "primary"
 	if Model.isNull(action) then
-		return true
+		return primary
 	end
 	if not Model.isAction(action) then
-		return false
-	end
-	-- Button has no cancel role. Only exempt a standalone Cancel message,
-	-- never a plan that also writes data.
-	if
-		type(label) == "string"
-		and label:lower() == "cancel"
-		and #action.steps == 1
-		and action.steps[1].name == "ToAssistant"
-	then
 		return false
 	end
 	for _, step in action.steps do
 		if step.name == "Run" then
 			local target = self.program.byName[step.args[1]]
 			if target and target.kind == "mutation" then
+				return true
+			end
+		elseif step.name == "ToAssistant" then
+			local context = step.args[2]
+			if primary or (context ~= nil and not Model.isNull(context)) then
 				return true
 			end
 		elseif step.name ~= "Set" and step.name ~= "Reset" and step.name ~= "OpenUrl" then
@@ -284,7 +284,8 @@ function Runtime.press(
 	action: Value,
 	label: Value,
 	scope: string?,
-	submit: boolean?
+	submit: boolean?,
+	variant: Value?
 ): (boolean, { [string]: string }?)
 	local generation = self.generation
 	local function active(): boolean
@@ -295,7 +296,7 @@ function Runtime.press(
 	if not active() then
 		return false, nil
 	end
-	if (scope ~= nil or submit) and self:isSubmission(action, label) then
+	if (scope ~= nil or submit) and self:isSubmission(action, label, variant) then
 		local failures = self:validate(scope)
 		if next(failures) then
 			return false, failures

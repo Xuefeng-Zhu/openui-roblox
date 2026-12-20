@@ -96,7 +96,7 @@ Fields accept edits when their call closes, even while the rest of the response 
 
 Save progress with `view:getState()` and restore it with `view:setState(snapshot)`. `view:instanceFor("reply")` gives the control for a statement ID. `view:reset()` clears the response and state, and `view:destroy()` removes the view.
 
-Form submissions include only mounted fields. Removed fields keep their drafts for reinsertion. Form mutations and host submissions validate all fields regardless of button style. A button labeled `Cancel` with a single `@ToAssistant` step can dismiss an incomplete form. Query refreshes and resets also bypass validation. The `view.action` signal carries the same event as `onAction`. Roblox hosts receive `open_url` as an event.
+Form submissions include only mounted fields. Removed fields keep their drafts for reinsertion. Form mutations and host submissions validate all fields regardless of button style. A secondary or tertiary button whose `@ToAssistant` message carries no context, such as Back or Cancel in any language, sends without validating the form. Query refreshes and resets also bypass validation. The `view.action` signal carries the same event as `onAction`. Roblox hosts receive `open_url` as an event.
 
 The bundled `@Sort` tables fall back to code point order for unsupported scripts. To supply locale-specific ordering, clone the library with `local library = table.clone(OpenUI.getLibrary())`, set `library.compareStrings` and pass `{ library = library }` to `OpenUI.mount`. The callback takes two strings and returns a negative number, zero or a positive number for less than, equal or greater than. Numeric pairs still use numeric order.
 

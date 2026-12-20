@@ -139,8 +139,8 @@ local function render(self: View, diagnostics: { Model.Diagnostic }?)
 	local driver: Tree.Driver = {
 		env = self.env,
 		actionsEnabled = self._runtime.finished and canDispatch(self),
-		isSubmission = function(action, label)
-			return self._runtime:isSubmission(action, label)
+		isSubmission = function(action, label, variant)
+			return self._runtime:isSubmission(action, label, variant)
 		end,
 		report = function(diagnostic)
 			if not diagnostics then
@@ -196,11 +196,11 @@ local function render(self: View, diagnostics: { Model.Diagnostic }?)
 			end
 			return nil
 		end,
-		dispatch = function(action, label, scope, submit)
+		dispatch = function(action, label, scope, submit, variant)
 			if not self._runtime.finished or not canDispatch(self) then
 				return false
 			end
-			local completed, failures = self._runtime:press(action, label, scope, submit)
+			local completed, failures = self._runtime:press(action, label, scope, submit, variant)
 			if failures then
 				for field in self._runtime.store.fields do
 					if field.scope == scope then
